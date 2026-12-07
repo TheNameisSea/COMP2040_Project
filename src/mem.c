@@ -16,7 +16,8 @@ replacer_t *replacer = NULL;
 long        mem_hits = 0, mem_faults = 0, mem_evictions = 0;
 
 /* FIFO */
-static void fifo_init(void) {}
+static void no_init(void) {}
+static void no_frame_update(int f) { (void)f; }
 
 static int fifo_victim(void)
 {
@@ -28,17 +29,22 @@ static int fifo_victim(void)
     return best;
 }
 
-static void fifo_on_hit(int f)     { (void)f; }
 static void fifo_on_install(int f) { frames[f].loaded_at = now; }
 
-static replacer_t rep_fifo = { "fifo", fifo_init, fifo_victim, fifo_on_hit, fifo_on_install };
+static replacer_t rep_fifo = { "fifo", no_init, fifo_victim, no_frame_update, fifo_on_install };
 
-/* LRU
- * TODO: the victim is the frame with the smallest last_used, among frames
- * with used && !loading. last_used has to be updated on every hit. Look at
- * mem_access() below before you do it again in on_hit. */
-static void lru_init(void) { die("replacement 'lru' is not implemented yet (src/mem.c)"); }
-static replacer_t rep_lru = { "lru", lru_init, NULL, NULL, NULL };
+/* mem_access and mem_install already record the most recent use. */
+static int lru_victim(void)
+{
+    int best = -1;
+    for (int i = 0; i < nframes; i++) {
+        if (!frames[i].used || frames[i].loading) continue;
+        if (best < 0 || frames[i].last_used < frames[best].last_used) best = i;
+    }
+    return best;
+}
+
+static replacer_t rep_lru = { "lru", no_init, lru_victim, no_frame_update, no_frame_update };
 
 /* Clock
  * TODO: second chance. Keep a `hand` that stays between calls. Move it
