@@ -1,0 +1,4 @@
+# Three frames: FIFO 6 faults, Clock 7, LRU 8. See docs/checks/clock.md.
+process P1 arrive=0 pages=4
+    cpu 10 refs=0,1,2,3,1,0,3,2,1,0
+end
