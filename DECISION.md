@@ -132,14 +132,47 @@ Decision:
 Why: Older-first is fair and deterministic, and every rule is visible in
 docs/checks/disk.md (workloads/disk_arrivals.txt has an SSTF tie).
 
+## D-12: Theme 8, deadlock recovery
+Date: 2026-12-07 · Decided by: both · Status: accepted (plan)
+Context: Q-5. Guide Section 6, theme 8: kill a victim with kernel_abort(),
+or restart it, with at least two ways to choose the victim. Check: the
+detection example of textbook Sec. 8.6.2. Question: how does the detection
+interval trade unnoticed deadlock against lost work?
+Decision:
+- Recovery by **killing** (kernel_abort), one victim at a time: after each
+  kill, run detection again until no deadlock is left. Restart is a stretch
+  goal only.
+- Turned on by `--recover POLICY`. Without it, deadlock_check() only
+  reports, exactly as now, so every existing test gives the same output.
+- Two victim policies, ties to the lower pid:
+  - `min-work`: the deadlocked process with the least cpu_time (least
+    work lost).
+  - `max-held`: the one holding the most resource instances (frees the
+    most at once, so fewer kills).
+- New summary lines, printed only with --recover: number of deadlocks
+  found, lost_work (sum of cpu_time of killed processes) and
+  avg_detect_delay (detection tick minus the tick the deadlock formed,
+  which is the last time one of its processes blocked on a resource).
+- Files: src/sync.c (recovery, policies), src/main.c and include/sim.h
+  (the option), src/metrics.c (the summary lines). The last three are
+  outside our usual files, which this entry allows.
+Plan:
+1. Hand check: build the Sec. 8.6.2 example (A 7, B 2, C 6 instances;
+   P0..P4; P2's extra request for one C makes P1..P4 deadlocked) as a
+   workload, and compute by hand the victims and kills of each policy.
+2. Implement the option and both policies, with the check in tests/run.sh.
+3. Experiment 3: sweep --deadlock-every (e.g. 1, 2, 5, 10, 20, 50) with both
+   policies on generated workloads with resource contention; plot
+   avg_detect_delay and lost_work against the interval.
+Owner: B (recovery code, hand check, experiment); A (resource ops in the
+workload generator, review). Split can change until Week 13.
+
 ## Open questions
 
 - **Q-3: Tie-breaking in SJF/SRTF/PRIO.** Equal keys: FIFO order of entering
   the ready queue, or lower pid? Implemented as FIFO in D-7; B review pending.
   Owner: A.
 - **Q-4: Generator language.** Python is the obvious choice (no build step).
-- **Q-5: Theme.** Choose by Week 12, can change until Week 13. Needs a
-  hand-computed check, one experiment, and a part of the presentation.
 - **Q-8: PRIO details.** Fresh quantum after being preempted by a higher
   priority? Equal-priority arrival waits for the quantum to end? Implemented
   in D-8; B review pending. Owner: A.
