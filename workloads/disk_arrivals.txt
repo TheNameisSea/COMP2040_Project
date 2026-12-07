@@ -1,0 +1,19 @@
+# Disk requests that arrive while the disk is busy. Hand-computed in
+# docs/checks/disk.md (head 100, moving up, 200 cylinders):
+#   ./ossim workloads/disk_arrivals.txt --no-paging --head 100 --disk scan --trace
+# P1 is served at once (t0-6). At t6 the queue is 120, 50, 180 with the
+# head at 150: SSTF has a tie (120 and 180 are both 30 away), the older
+# request wins. head_movement: FCFS 280, SSTF 270, SCAN 248, C-LOOK 280.
+
+process P1 arrive=0 pages=1
+    disk 150
+end
+process P2 arrive=1 pages=1
+    disk 120
+end
+process P3 arrive=1 pages=1
+    disk 50
+end
+process P4 arrive=4 pages=1
+    disk 180
+end

@@ -39,9 +39,9 @@ finishes under all six schedulers.
 |---|---|---|---|---|---|
 | 2.1 | LRU in `src/mem.c` (12 faults on `paging_p1.txt`, 3 frames) | A | B | `mem/lru` | |
 | 2.2 | Clock in `src/mem.c` + our own hand-computed Clock case | A | B | `mem/clock` | |
-| 2.3 | SSTF in `src/disk.c` (236) | B | A | `disk/sstf` | |
-| 2.4 | SCAN with `via[]` (236, `--direction down`) | B | A | `disk/scan` | |
-| 2.5 | C-LOOK (322, `--direction up`) | B | A | `disk/clook` | |
+| 2.3 | SSTF in `src/disk.c` (236) | B | A | `disk/schedulers` | Implemented and tested; A review pending |
+| 2.4 | SCAN with `via[]` (236, `--direction down`) | B | A | `disk/schedulers` | Implemented and tested; A review pending |
+| 2.5 | C-LOOK (322, `--direction up`) | B | A | `disk/schedulers` | Implemented and tested; A review pending |
 | 2.6 | Workload generator: processes, bursts, I/O, page locality, disk patterns | A | B | `gen/*` | |
 | 2.7 | Choose theme, write plan (record in DECISION.md) | A+B | | | |
 | 2.8 | Progress report 2: the new parts, how we checked them, who did what, the theme and a few lines of plan | A+B | | `docs/report2` | |
