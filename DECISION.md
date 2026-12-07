@@ -128,7 +128,8 @@ by taking the lowest eligible frame index.
 - **Q-3: Tie-breaking in SJF/SRTF/PRIO.** Equal keys: FIFO order of entering
   the ready queue, or lower pid? Implemented as FIFO in D-7; B review pending.
   Owner: A.
-- **Q-4: Generator language.** Python is the obvious choice (no build step).
+- **Q-4: Generator language.** Implemented in Python 3 using the standard
+  library so the runner can invoke it directly with a seed.
 - **Q-5: Theme.** Choose by Week 12, can change until Week 13. Needs a
   hand-computed check, one experiment, and a part of the presentation.
 - **Q-8: PRIO details.** Fresh quantum after being preempted by a higher
