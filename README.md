@@ -33,3 +33,18 @@ the other files. The workload format is in `include/workload.h`.
 
 `make test` prints SKIP for a policy that is not written yet, and PASS or
 FAIL once it is.
+
+## Generate a workload
+
+```sh
+python3 tools/gen.py --procs 4 --seed 17 --pages 32 --locality 0.9 > /tmp/workload.txt
+./ossim /tmp/workload.txt --sched rr --frames 8 --replace clock
+```
+
+Use `python3 tools/gen.py --help` for the burst, arrival, I/O and disk options.
+The same seed and options reproduce the same file. Locality is the chance of
+sampling a process's three-page window (or all its pages if it has fewer).
+Other references sample its full address space. Disk operations use cylinders
+0 through 199. The local pattern stays within five cylinders of the previous
+generated disk request. The generator checks the largest possible operation
+count for the requested ranges before printing.

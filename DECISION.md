@@ -132,12 +132,21 @@ Decision:
 Why: Older-first is fair and deterministic, and every rule is visible in
 docs/checks/disk.md (workloads/disk_arrivals.txt has an SSTF tie).
 
+## D-13: Clock reference bits and LRU ties (Q-10)
+
+**Q-10. Clock reference bits.** Installing a page or hitting it sets its
+reference bit. Only a Clock scan clears the bit. The hand starts at frame
+0, stays in place while free frames fill, and resumes just past the last
+victim. Free and loading frames are skipped. LRU breaks equal timestamps
+by taking the lowest eligible frame index.
+
 ## Open questions
 
 - **Q-3: Tie-breaking in SJF/SRTF/PRIO.** Equal keys: FIFO order of entering
   the ready queue, or lower pid? Implemented as FIFO in D-7; B review pending.
   Owner: A.
-- **Q-4: Generator language.** Python is the obvious choice (no build step).
+- **Q-4: Generator language.** Implemented in Python 3 using the standard
+  library so the runner can invoke it directly with a seed.
 - **Q-5: Theme.** Choose by Week 12, can change until Week 13. Needs a
   hand-computed check, one experiment, and a part of the presentation.
 - **Q-8: PRIO details.** Fresh quantum after being preempted by a higher
