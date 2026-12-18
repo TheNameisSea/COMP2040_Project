@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def generate(*args):
-    return subprocess.check_output([sys.executable, "tools/gen.py", *args])
+    return subprocess.check_output([sys.executable, "gen/gen.py", *args])
 
 
 def simulate(path, workload, *args):
@@ -18,6 +18,18 @@ def simulate(path, workload, *args):
 
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "workload.txt"
+    for seed in range(1, 101):
+        workload = generate("--seed", str(seed))
+        summary = simulate(path, workload)
+        if "finished=4/4 aborted=0" not in summary:
+            raise AssertionError(f"Seed {seed} failed to finish all four processes\n{summary}")
+
+    for example in ("short", "local", "random"):
+        sample_path = Path("workloads/gen") / f"{example}.txt"
+        data = sample_path.read_bytes()
+        count = len(re.findall(rb"^process ", data, re.M))
+        assert f"finished={count}/{count} aborted=0" in simulate(path, data), example
+
     mixed = ("--seed", "17", "--procs", "4", "--pages", "1", "--burst", "2", "2",
              "--bursts", "4", "4", "--io", "1",
              "--io-len", "2", "2", "--disk", "1", "--disk-pattern", "local")
@@ -60,7 +72,7 @@ with tempfile.TemporaryDirectory() as directory:
 
 for args in [("--procs", "65"), ("--pages", "1025"), ("--burst", "1", "513"),
              ("--bursts", "64", "64", "--io", "1", "--disk", "1")]:
-    result = subprocess.run([sys.executable, "tools/gen.py", *args], capture_output=True)
+    result = subprocess.run([sys.executable, "gen/gen.py", *args], capture_output=True)
     assert result.returncode and not result.stdout and b"error:" in result.stderr, args
 
 print("generator checks passed")

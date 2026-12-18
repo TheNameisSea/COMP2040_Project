@@ -1,0 +1,5 @@
+process P1 arrive=10 prio=1 pages=16
+    cpu 5 refs=9,4,9,9,8
+    io 1
+    disk 34
+end

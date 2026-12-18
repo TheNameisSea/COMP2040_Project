@@ -1,0 +1,25 @@
+process P1 arrive=5 prio=3 pages=16
+    cpu 7 refs=13,14,14,14,11,12,13
+    io 1
+    disk 83
+end
+process P2 arrive=6 prio=3 pages=16
+    cpu 8 refs=7,4,3,2,6,4,2,4
+    disk 132
+    cpu 9 refs=3,5,2,4,4,2,4,4,3
+    io 5
+    disk 54
+    cpu 6 refs=4,2,2,2,4,4
+    io 5
+    disk 128
+end
+process P3 arrive=10 prio=2 pages=16
+    cpu 4 refs=13,11,9,11
+    disk 38
+    cpu 7 refs=12,13,11,11,13,5,11
+    disk 78
+end
+process P4 arrive=7 prio=5 pages=16
+    cpu 9 refs=5,4,5,5,5,4,3,1,5
+    disk 39
+end

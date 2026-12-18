@@ -81,7 +81,7 @@ check_no "Deadlock detection (2 instances): blocked but not deadlocked" \
 check "Deadlock detection (2 instances): non-deadlocked processes finish" \
       "$BIN workloads/no_deadlock_multi.txt --sched fcfs --deadlock-every 1 --no-paging" "finished=2/2"
 
-for s in sjf srtf prio mlfq; do
+for s in fcfs sjf srtf prio mlfq; do
     check "Producer/consumer completes under $s" \
           "$BIN workloads/producer_consumer.txt --sched $s --quantum 2 --no-paging" "finished=2/2"
 done
@@ -226,7 +226,7 @@ for d in sstf scan clook; do
           "$BIN workloads/mixed.txt --sched rr --quantum 3 --frames 6 --disk $d" "finished=4/4"
 done
 
-check "Generator: repeatability, locality, disk requests and loader limits" \
+check "Generator: 100 seeds x 4 finishes, samples, repeatability, locality, disk and limits" \
       "python3 tests/generator.py" "generator checks passed"
 
 echo "---"
