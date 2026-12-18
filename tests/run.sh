@@ -184,6 +184,17 @@ check "Mixed workload finishes under mlfq with paging" \
 check "Mixed workload finishes under mlfq with one frame" \
       "$BIN workloads/mixed.txt --sched mlfq --quantum 3 --frames 1" "finished=4/4"
 
+# CP1 feedback: the sums and timelines are in docs/checks/cp1_hand.md.
+hand="$BIN workloads/cp1_hand.txt --quantum 2 --no-paging"
+check "SJF hand trace on four jobs" "$hand --sched sjf" \
+      "avg_turnaround=7.00 avg_waiting=4.00 avg_response=4.00"
+check "SRTF hand trace on four jobs" "$hand --sched srtf" \
+      "avg_turnaround=5.25 avg_waiting=2.25 avg_response=0.50"
+check "PRIO hand trace on four jobs" "$hand --sched prio" \
+      "avg_turnaround=6.00 avg_waiting=3.00 avg_response=1.25"
+check "MLFQ hand trace on four jobs" "$hand --sched mlfq" \
+      "avg_turnaround=7.25 avg_waiting=4.25 avg_response=1.25"
+
 # --- checkpoint 2 ----------------------------------------------------------
 check "Paging: LRU, 3 frames -> 12 faults (textbook Sec. 10.4.4)" \
       "$BIN workloads/paging_p1.txt --frames 3 --replace lru" "page_faults=12"

@@ -1,0 +1,14 @@
+# Independent scheduling check. Use --no-paging --quantum 2.
+# See docs/checks/cp1_hand.md for the four predicted timelines.
+process A arrive=0 prio=2
+    cpu 6
+end
+process B arrive=1 prio=1
+    cpu 3
+end
+process C arrive=2 prio=1
+    cpu 1
+end
+process D arrive=3 prio=2
+    cpu 2
+end
