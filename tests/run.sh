@@ -206,6 +206,9 @@ check "Disk: SCAN moving down, head 53 -> 236" \
 check "Disk: C-LOOK moving up, head 53 -> 322" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --direction up --disk clook" "head_movement=322"
 
+check "Generator: repeatability, locality, disk requests and loader limits" \
+      "python3 tests/generator.py" "generator checks passed"
+
 echo "---"
 echo "$pass passed, $skip skipped (not implemented yet), $([ $fail = 0 ] && echo 0 || echo some) failed"
 exit $fail
