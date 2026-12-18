@@ -59,16 +59,16 @@ We predicted 32 busy CPU ticks, 4 page faults, and $16+4=20$ disk
 requests including page-ins. The simulator matched all three values.
 
 \section*{Validation and contributions}
-A fresh GCC build and \texttt{make test} gave 72 passes, 3 skips and
-0 failures. The skipped tests cover SSTF, SCAN and C-LOOK. Producer/consumer
+A fresh GCC build and \texttt{make test} gave 85 passes, 0 skips and
+0 failures after merging the memory, generator and disk changes. Producer/consumer
 finished under all six CPU schedulers with each new replacement policy.
 
 \textbf{Nguyen Vu Nhat Minh (Person A)} --- LRU, Clock, the workload
 generator, the hand traces, and their validation. Codex assisted with
 implementation, test execution and this report.
 
-\textbf{Do Chi Hai (Person B)} --- owns the disk policies. Implementation
-and review are pending in this checkout. For the textbook requests starting
+\textbf{Do Chi Hai (Person B)} --- implemented SSTF, SCAN and C-LOOK
+and added hand-computed disk tests. All three passed. For the textbook requests starting
 at cylinder 53, SSTF visits 65, 67, 37, 14, 98, 122, 124 and 183 in order,
 for 236 cylinders. Downward SCAN travels $53+183=236$ when its reversal
 at cylinder 0 is counted. Upward C-LOOK travels $130+169+23=322$,

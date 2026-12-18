@@ -115,7 +115,24 @@ Why: Each rule follows the Guide or the RR convention of the scaffold, and
 both are visible in docs/checks/mlfq.md (workloads/mlfq_check.txt shows the
 boost changing C's response time).
 
-## D-11: Clock reference bits and LRU ties (Q-10)
+## D-11: Disk scheduler rules (Q-11)
+Date: 2026-12-07 · Decided by: B · Status: accepted
+Context: The Guide fixes the textbook numbers (640, 236, 236, 322). Ties,
+requests at the head, and what C-LOOK does at the end are ours to choose.
+Decision:
+- Ties on distance go to the older request (lower index in pending[],
+  which is in submission order). SSTF, SCAN and C-LOOK all use this.
+- A request exactly at the head counts as "ahead" in either direction.
+- SCAN goes to the edge (0 or cylinders-1) only when nothing is left in
+  its direction, writes that edge into via[0] (not if the head is already
+  there) and reverses the direction.
+- C-LOOK never changes direction: after the last request in its
+  direction it jumps straight to the farthest one the other way, and the
+  jump counts as head movement (as in the textbook's 322).
+Why: Older-first is fair and deterministic, and every rule is visible in
+docs/checks/disk.md (workloads/disk_arrivals.txt has an SSTF tie).
+
+## D-13: Clock reference bits and LRU ties (Q-10)
 
 **Q-10. Clock reference bits.** Installing a page or hitting it sets its
 reference bit. Only a Clock scan clears the bit. The hand starts at frame
@@ -137,4 +154,3 @@ by taking the lowest eligible frame index.
   in D-8; B review pending. Owner: A.
 - **Q-10: Clock.** A newly installed page has `referenced = true` (set by
   `mem_install`); the hand moves past the victim. Owner: A.
-- **Q-11: SSTF ties.** Equal distance: lower index (older request) wins. Owner: B.
