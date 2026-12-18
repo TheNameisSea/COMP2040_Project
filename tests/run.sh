@@ -196,6 +196,26 @@ check "Disk: SCAN moving down, head 53 -> 236" \
 check "Disk: C-LOOK moving up, head 53 -> 322" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --direction up --disk clook" "head_movement=322"
 
+# Person B: own disk cases, hand-computed in docs/checks/disk.md.
+check "Disk: SCAN moving up, head 53 -> 331 (to 199, then down)" \
+      "$BIN workloads/disk_textbook.txt --no-paging --head 53 --direction up --disk scan" "head_movement=331"
+check "Disk: C-LOOK moving down, head 53 -> 326 (jump to 183)" \
+      "$BIN workloads/disk_textbook.txt --no-paging --head 53 --direction down --disk clook" "head_movement=326"
+check "Disk arrivals: FCFS -> 280" \
+      "$BIN workloads/disk_arrivals.txt --no-paging --head 100 --disk fcfs" "head_movement=280"
+check "Disk arrivals: SSTF tie at t=6 goes to the older request -> 270" \
+      "$BIN workloads/disk_arrivals.txt --no-paging --head 100 --disk sstf" "head_movement=270"
+check "Disk arrivals: SCAN -> 248" \
+      "$BIN workloads/disk_arrivals.txt --no-paging --head 100 --disk scan" "head_movement=248"
+check "Disk arrivals: SCAN avg disk wait 7.75" \
+      "$BIN workloads/disk_arrivals.txt --no-paging --head 100 --disk scan" "avg_disk_wait=7.75"
+check "Disk arrivals: C-LOOK -> 280" \
+      "$BIN workloads/disk_arrivals.txt --no-paging --head 100 --disk clook" "head_movement=280"
+for d in sstf scan clook; do
+    check "Mixed workload finishes with paging and $d" \
+          "$BIN workloads/mixed.txt --sched rr --quantum 3 --frames 6 --disk $d" "finished=4/4"
+done
+
 echo "---"
 echo "$pass passed, $skip skipped (not implemented yet), $([ $fail = 0 ] && echo 0 || echo some) failed"
 exit $fail
