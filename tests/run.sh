@@ -187,7 +187,17 @@ check "Mixed workload finishes under mlfq with one frame" \
 # --- checkpoint 2 ----------------------------------------------------------
 check "Paging: LRU, 3 frames -> 12 faults (textbook Sec. 10.4.4)" \
       "$BIN workloads/paging_p1.txt --frames 3 --replace lru" "page_faults=12"
-# TODO: a Clock case you computed by hand (the textbook has none, make one).
+# One hand trace across two bursts, worked in docs/checks/clock.md.
+check "Clock second chance with three frames" \
+      "$BIN workloads/clock_check.txt --frames 3 --replace clock" "page_faults=7"
+check "FIFO on the Clock comparison" \
+      "$BIN workloads/clock_check.txt --frames 3 --replace fifo" "page_faults=8"
+check "LRU on the Clock comparison" \
+      "$BIN workloads/clock_check.txt --frames 3 --replace lru" "page_faults=6"
+for policy in lru clock; do
+    check "Mixed workload with one frame under $policy" \
+          "$BIN workloads/mixed.txt --sched rr --frames 1 --replace $policy" "finished=4/4"
+done
 
 check "Disk: SSTF, head 53 -> 236" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --disk sstf" "head_movement=236"
