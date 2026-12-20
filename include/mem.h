@@ -13,10 +13,10 @@
  *   mem_install(frame)  the page-in is done: the page becomes valid and the
  *                       process can be made READY again.
  *
- * If every frame is still loading a page, there is nothing to evict. The
+ * Frames are reserved from page-in until the faulting instruction retries. The
  * kernel does not call mem_access() then: the process waits until a frame
  * can be used and tries again (see kernel.c), so victim() is only called
- * when at least one frame has used && !loading.
+ * when at least one frame is evictable.
  *
  * A replacement policy is a replacer_t. Given: FIFO.
  * TODO checkpoint 2: LRU (with timestamps) and Clock (second chance).
@@ -31,6 +31,7 @@ typedef enum { MEM_HIT, MEM_FAULT } mem_result_t;
 typedef struct frame {
     bool   used;        /* holds a page, or a page is being loaded into it */
     bool   loading;     /* page-in not finished yet */
+    bool   awaiting_retry; /* installed for a fault whose instruction has not run */
     int    pid;
     int    page;
     tick_t loaded_at;   /* when the page was installed (FIFO) */
@@ -43,7 +44,7 @@ typedef struct replacer {
     const char *name;
     void (*init)(void);
     /* Return the index of the frame to evict. Only frames with
-     * used && !loading may be chosen. */
+     * mem_evictable(frame) may be chosen. */
     int  (*victim)(void);
     void (*on_hit)(int frame);       /* a page in memory was referenced */
     void (*on_install)(int frame);   /* a page has just been loaded */
@@ -59,6 +60,7 @@ mem_result_t mem_access(pcb_t *p, int page, int *frame_out);
 void         mem_install(int frame);
 void         mem_release(pcb_t *p);      /* frees all frames of p when it exits */
 int          mem_free_frames(void);
+bool         mem_evictable(int frame);
 
 /* Statistics */
 extern long mem_hits, mem_faults, mem_evictions;

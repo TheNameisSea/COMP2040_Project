@@ -13,6 +13,7 @@
 typedef enum {
     EV_ARRIVAL,    /* process `pid` enters the system */
     EV_IO_DONE,    /* the io burst of `pid` is over */
+    EV_DISK_SUBMIT,  /* a file request becomes eligible after its CPU burst */
     EV_DISK_DONE,  /* the disk finished the request it was serving */
 } ev_type_t;
 

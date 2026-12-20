@@ -49,6 +49,7 @@ resource_t *res_find(const char *name);
 bool sync_wait(pcb_t *p, ksem_t *s);
 void sync_signal(pcb_t *p, ksem_t *s);
 bool res_acquire(pcb_t *p, resource_t *r, int n);
+void res_grant_waiters(resource_t *r);
 void res_release(pcb_t *p, resource_t *r, int n);
 
 /* Called every cfg.deadlock_interval ticks. You write this one. */

@@ -31,7 +31,7 @@ void metrics_report(void)
            "pid", "name", "arrive", "first", "finish", "turnaround", "waiting",
            "response", "cpu", "faults", "disk");
 
-    double sum_ta = 0, sum_wt = 0, sum_rt = 0; int done = 0;
+    double sum_ta = 0, sum_wt = 0, sum_rt = 0; int done = 0, responses = 0;
     for (int i = 0; i < nprocs; i++) {
         pcb_t *p = &procs[i];
         long ta = p->finish >= 0 ? p->finish - p->arrival : -1;
@@ -40,7 +40,12 @@ void metrics_report(void)
                p->pid, p->name, p->arrival, p->first_run, p->finish, ta, p->wait_time, rt,
                p->cpu_time, p->page_faults, p->disk_requests,
                p->state != P_TERMINATED ? "  (unfinished)" : p->finish < 0 ? "  (aborted)" : "");
-        if (p->finish >= 0) { sum_ta += ta; sum_wt += p->wait_time; sum_rt += rt; done++; }
+        if (p->finish >= 0) {
+            sum_ta += ta;
+            sum_wt += p->wait_time;
+            done++;
+            if (p->first_run >= 0) { sum_rt += rt; responses++; }
+        }
     }
     if (cfg.gantt) metrics_print_gantt();
 
@@ -51,8 +56,11 @@ void metrics_report(void)
            cpu_busy_ticks, cpu_idle_ticks, cpu_kernel_ticks, util);
     printf("  throughput=%.4f procs/tick context_switches=%ld\n",
            now ? (double)done / now : 0, ctx_switches);
-    if (done) printf("  avg_turnaround=%.2f avg_waiting=%.2f avg_response=%.2f\n",
-                     sum_ta / done, sum_wt / done, sum_rt / done);
+    if (done) {
+        printf("  avg_turnaround=%.2f avg_waiting=%.2f avg_response=", sum_ta / done, sum_wt / done);
+        if (responses) printf("%.2f\n", sum_rt / responses);
+        else puts("N/A");
+    }
     /* A reference that faults is tried again later and then hits, so
      * mem_hits is the number of references that were executed. */
     long refs = mem_hits;

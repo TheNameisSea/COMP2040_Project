@@ -15,12 +15,17 @@ long        mem_hits = 0, mem_faults = 0, mem_evictions = 0;
 static void no_init(void) {}
 static void no_frame_update(int f) { (void)f; }
 
+bool mem_evictable(int f)
+{
+    return frames[f].used && !frames[f].loading && !frames[f].awaiting_retry;
+}
+
 /* FIFO */
 static int fifo_victim(void)
 {
     int best = -1;
     for (int i = 0; i < nframes; i++) {
-        if (!frames[i].used || frames[i].loading) continue;
+        if (!mem_evictable(i)) continue;
         if (best < 0 || frames[i].loaded_at < frames[best].loaded_at) best = i;
     }
     return best;
@@ -35,7 +40,7 @@ static int lru_victim(void)
 {
     int best = -1;
     for (int i = 0; i < nframes; i++) {
-        if (!frames[i].used || frames[i].loading) continue;
+        if (!mem_evictable(i)) continue;
         if (best < 0 || frames[i].last_used < frames[best].last_used) best = i;
     }
     return best;
@@ -52,7 +57,7 @@ static int clock_victim(void)
     for (int i = 0; i < 2 * nframes; i++) {
         int f = clock_hand;
         clock_hand = (f + 1) % nframes;
-        if (!frames[f].used || frames[f].loading) continue;
+        if (!mem_evictable(f)) continue;
         if (!frames[f].referenced) return f;
         frames[f].referenced = false;
     }
@@ -101,6 +106,7 @@ mem_result_t mem_access(pcb_t *p, int page, int *frame_out)
     pte_t *pte = &p->page_table[page];
     if (pte->valid) {
         mem_hits++;
+        frames[pte->frame].awaiting_retry = false;
         frames[pte->frame].last_used  = now;
         frames[pte->frame].referenced = true;
         replacer->on_hit(pte->frame);
@@ -136,6 +142,7 @@ void mem_install(int f)
     pcb_t *p = proc_by_pid(fr->pid);
     if (!p) die("mem_install: unknown pid %d", fr->pid);
     fr->loading   = false;
+    fr->awaiting_retry = true;
     fr->loaded_at = now;
     fr->last_used = now;
     fr->referenced = true;

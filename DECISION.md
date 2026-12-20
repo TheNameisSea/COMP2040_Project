@@ -175,6 +175,82 @@ reference bit. Only a Clock scan clears the bit. The hand starts at frame
 victim. Free and loading frames are skipped. LRU breaks equal timestamps
 by taking the lowest eligible frame index.
 
+## D-14: Tick boundaries and metric corrections
+Date: 2026-12-20 · Status: implemented, team review pending
+Context: The Guide, Section 1, defines a CPU burst of N ticks starting at
+t as finishing at t + N. Lecture 4 defines response time and throughput,
+and Lecture 9 distinguishes disk queue waiting from service time.
+Decision:
+- A file request following a CPU burst is submitted at the completion
+  boundary through EV_DISK_SUBMIT. All events due at that tick are
+  delivered before the disk policy selects a request.
+- Deliver completion events at --max-ticks, and stop before counting
+  another idle tick when the last process has finished.
+- Average disk waiting time uses completed requests for both the sum and
+  count. Average CPU response uses completed processes with a first
+  dispatch; report N/A when none has one.
+Why: These changes correct timing and statistics in the starter code.
+For example, cpu 1 followed by disk 0 with the head at 0 finishes at
+t=2. A process containing only io 1 finishes at t=1, including with
+--max-ticks 1. For disk_arrivals.txt with upward SCAN and --max-ticks 12,
+two requests have completed, with waits of 0 and 2 (mean 1.00).
+Files: src/kernel.c, src/event.c, include/event.h, src/disk.c,
+src/metrics.c.
+
+## D-15: Resource release and FIFO-aware deadlock detection
+Date: 2026-12-20 · Status: implemented, team review pending
+Context: The starter allocator grants resource requests in FIFO order.
+The detection algorithm in Section 8.6.2 assumes a fitting request can
+proceed; FIFO can prevent that. The original normal exit also left held
+resource instances allocated.
+Decision:
+- Return held resource instances on normal termination, using the same
+  release logic as kernel_abort(). Recheck FIFO waiters after removing
+  an aborted process from its queue.
+- Extend the multi-instance detection reduction to respect queue order.
+  Start with Available and the allocations of processes that can proceed
+  outside resource queues. Repeatedly reduce fitting requests at queue
+  heads, returning each hypothetical finisher's Allocation to Work.
+  Report remaining holders and their blocked FIFO predecessors.
+Why: With two instances of R, A holds one, B queues for two, and then A
+queues for one. The free instance cannot be granted to A ahead of B,
+so neither can progress. The detector reports both pids. This extension
+preserves the starter allocation rule and supports the Theme 8 recovery
+plan. Semaphore dependencies remain outside the resource-only detector.
+Files: src/sync.c, include/sync.h, src/kernel.c.
+
+## D-16: Protect a page until its faulting reference retries
+Date: 2026-12-20 · Status: implemented, team review pending
+Context: Two processes with one CPU tick each and one physical frame
+can repeatedly evict each other's newly loaded pages with --seek-cost 0.
+The Guide explicitly protects frames during loading. Extending that
+protection until the retry is a simulation design choice.
+Decision: Set awaiting_retry when a page is installed and clear it on
+the owner's first successful reference. FIFO, LRU and Clock use the
+same mem_evictable() check. A process waits for a frame when every frame
+is reserved.
+Why: Each completed page-in can enable useful CPU work. The two-process
+example finishes with two faults under each of the three policies.
+Record this additional eligibility rule when interpreting the final
+memory-pressure experiment.
+Files: src/mem.c, include/mem.h, src/kernel.c.
+
+## D-17: Independent random streams for controlled workloads
+Date: 2026-12-20 · Status: implemented, team review pending
+Context: Guide Section 5 suggests an experiment varying the amount of
+I/O. Lecture 4, slide 50, calls for fixed arrivals and CPU bursts in
+controlled comparisons. Previously an I/O length draw could change
+subsequent CPU burst lengths and arrivals.
+Decision: Use separate seeded streams for CPU structure, page references,
+disk cylinders, I/O decisions, I/O lengths and disk decisions.
+Regenerate workloads/gen/short.txt, local.txt and random.txt with the
+existing documented commands.
+Why: With seed 17, changing --io from 0 to 1 preserves arrivals,
+priorities, CPU bursts, page references and explicit disk requests.
+The generator remains reproducible with identical options; generated
+files from earlier versions may differ.
+Files: gen/gen.py, tests/generator.py, workloads/gen/.
+
 ## Open questions
 
 - **Q-3: Tie-breaking in SJF/SRTF/PRIO.** Equal keys: FIFO order of entering

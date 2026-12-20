@@ -96,6 +96,11 @@ void res_release(pcb_t *p, resource_t *r, int n)
     r->available += n;
     trace("P%d release(%s,%d) -> available %d", p->pid, r->name, n, r->available);
 
+    res_grant_waiters(r);
+}
+
+void res_grant_waiters(resource_t *r)
+{
     /* Give the instances to the waiters in FIFO order while they fit. */
     while (!q_empty(&r->waiters)) {
         pcb_t *w = q_peek(&r->waiters);
@@ -110,76 +115,65 @@ void res_release(pcb_t *p, resource_t *r, int n)
     }
 }
 
-/*
- * TODO checkpoint 1: deadlock detection.
- * The kernel calls this every cfg.deadlock_interval ticks (never if it is 0).
- * Two ways to do it, choose one:
- *   - Wait-for graph (one instance per resource): build it from
- *     resources[].waiters, requested[] and allocated[]. A cycle is a deadlock.
- *   - Detection algorithm of Sec. 8.6.2 (several instances), with
- *     Available = r->available, Allocation = r->allocated and
- *     Request = r->requested.
- * Print the deadlocked processes in exactly this format, pids from small to
- * large, because tests/run.sh looks for it:
- *     DEADLOCK t=<now> pids: 1 2
- * After that you can kill a victim with kernel_abort(p) (see kernel.h) or
- * only report it and let --max-ticks end the run. If you only report, print
- * each deadlock once. workloads/deadlock.txt must be detected.
- */
-/*
- * The detection algorithm of Sec. 8.6.2, for several instances per resource:
- *   Work = Available. Finish[i] = true if P_i holds nothing.
- *   Find an i with !Finish[i] and Request_i <= Work. P_i can get what it
- *   wants, finish and give back what it holds: Work += Allocation_i,
- *   Finish[i] = true. Repeat until there is no such i.
- *   Every P_i with !Finish[i] is deadlocked.
- * Only resources are looked at. A process blocked on a semaphore has no
- * Request, so the algorithm sees it as able to finish.
- */
-static bool reported[MAX_PROCS + 1];   /* the deadlocked set printed last, by pid */
+
+/* Simulate completions on a snapshot. Only a queue's first outstanding
+ * request may use Work. Once it fits, the hypothetical process returns
+ * the grant plus everything it already held, a net gain of Allocation.
+ * Semaphore waits are outside this resource-only model. */
+static void return_allocation(int pid, int work[])
+{
+    for (int r = 0; r < nres; r++) work[r] += resources[r].allocated[pid];
+}
 
 void deadlock_check(void)
 {
-    int  work[MAX_RES];
-    bool finish[MAX_PROCS + 1];
-
-    for (int r = 0; r < nres; r++) work[r] = resources[r].available;
-    for (int i = 0; i < nprocs; i++) {
-        int  pid = procs[i].pid;
-        bool holds = false;
-        for (int r = 0; r < nres; r++)
-            if (resources[r].allocated[pid] > 0) holds = true;
-        finish[pid] = procs[i].state == P_TERMINATED || !holds;
-    }
-
-    bool progress = true;
-    while (progress) {
-        progress = false;
+    static bool reported[MAX_PROCS + 1];
+    int work[MAX_RES], head[MAX_RES] = {0};
+    bool holds[MAX_PROCS + 1] = {false};
+    for (int r = 0; r < nres; r++) {
+        work[r] = resources[r].available;
         for (int i = 0; i < nprocs; i++) {
             int pid = procs[i].pid;
-            if (finish[pid]) continue;
-            bool fits = true;
-            for (int r = 0; r < nres; r++)
-                if (resources[r].requested[pid] > work[r]) fits = false;
-            if (!fits) continue;
-            for (int r = 0; r < nres; r++) work[r] += resources[r].allocated[pid];
-            finish[pid] = true;
-            progress = true;
+            if (resources[r].allocated[pid] > 0) holds[pid] = true;
         }
     }
+    for (int i = 0; i < nprocs; i++)
+        if (procs[i].wait_reason != W_RES)
+            return_allocation(procs[i].pid, work);
 
-    /* Print a deadlock once: only when the set differs from the last one.
-     * procs[] is in pid order, so the pids come out from small to large. */
-    bool any = false, changed = false;
-    for (int i = 0; i < nprocs; i++) {
-        int pid = procs[i].pid;
-        if (!finish[pid]) any = true;
-        if (!finish[pid] != reported[pid]) changed = true;
-        reported[pid] = !finish[pid];
+    bool progress;
+    do {
+        progress = false;
+        for (int r = 0; r < nres; r++) {
+            resource_t *res = &resources[r];
+            pcb_t *p;
+            while ((p = q_at(&res->waiters, head[r])) != NULL) {
+                if (res->requested[p->pid] > work[r]) break;
+                return_allocation(p->pid, work);
+                head[r]++;
+                progress = true;
+            }
+        }
+    } while (progress);
+
+    /* Report stuck holders and FIFO predecessors obstructing those holders.
+     * A trailing waiter with no allocation cannot obstruct anyone holding
+     * resources and is only a bystander. */
+    bool stuck[MAX_PROCS + 1] = {false}, any = false;
+    for (int r = 0; r < nres; r++) {
+        queue_t *q = &resources[r].waiters;
+        bool blocks_holder = false;
+        for (int j = q_size(q) - 1; j >= head[r]; j--) {
+            int pid = q_at(q, j)->pid;
+            if (holds[pid]) blocks_holder = true;
+            if (blocks_holder) { stuck[pid] = true; any = true; }
+        }
     }
-    if (!any || !changed) return;
+    if (memcmp(reported, stuck, sizeof(stuck)) == 0) return;
+    memcpy(reported, stuck, sizeof(stuck));
+    if (!any) return;
     printf("DEADLOCK t=%ld pids:", now);
     for (int i = 0; i < nprocs; i++)
-        if (!finish[procs[i].pid]) printf(" %d", procs[i].pid);
+        if (stuck[procs[i].pid]) printf(" %d", procs[i].pid);
     printf("\n");
 }

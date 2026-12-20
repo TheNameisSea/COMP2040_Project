@@ -22,9 +22,9 @@
  * burst and its next op is cpu (maybe after some of those zero-time ops),
  * it keeps the CPU. The scheduler can still preempt it in the next tick.
  *
- * If a page fault finds every frame still loading a page, nothing can be
+ * If every frame is loading or awaiting its first retry, nothing can be
  * evicted. The process then waits in frame_waiters (state WAITING, reason
- * W_PAGE) until a page-in is done or a process exits, and then tries the
+ * W_PAGE) until a frame is released or its owner retries, and then tries the
  * same reference again.
  */
 #include <string.h>
@@ -88,10 +88,18 @@ void kernel_make_ready(pcb_t *p)
     sched->enqueue(p);
 }
 
+static void release_resources(pcb_t *p)
+{
+    for (int i = 0; i < nres; i++)
+        if (resources[i].allocated[p->pid] > 0)
+            res_release(p, &resources[i], resources[i].allocated[p->pid]);
+}
+
 static void kernel_terminate(pcb_t *p)
 {
     proc_set_state(p, P_TERMINATED, W_NONE);
     p->finish = completion_time();
+    release_resources(p);
     mem_release(p);
     finished++;
     trace("P%d (%s) terminated", p->pid, p->name);
@@ -116,9 +124,14 @@ void kernel_abort(pcb_t *p)
     mem_release(p);
     finished++;
     aborted++;
-    for (int i = 0; i < nres; i++)
-        if (resources[i].allocated[p->pid] > 0)
-            res_release(p, &resources[i], resources[i].allocated[p->pid]);
+    release_resources(p);
+    for (int i = 0; i < nres; i++) res_grant_waiters(&resources[i]);
+}
+
+static void submit_file_io(pcb_t *p)
+{
+    disk_submit((dreq_t){ .type = DR_FILEIO, .pid = p->pid,
+                          .cylinder = proc_cur_op(p)->cylinder });
 }
 
 /* p has finished its current op. Move on until p has cpu work, blocks or
@@ -147,7 +160,8 @@ void kernel_advance(pcb_t *p)
             return;
         case OP_DISK:
             proc_set_state(p, P_WAITING, W_DISK);
-            disk_submit((dreq_t){ .type = DR_FILEIO, .pid = p->pid, .cylinder = op->cylinder });
+            if (executing) event_push(completion_time(), EV_DISK_SUBMIT, p->pid);
+            else submit_file_io(p);
             return;
         case OP_WAIT: {
             ksem_t *s = sem_find(op->name);
@@ -194,6 +208,7 @@ static void deliver_events(void)
         switch (ev.type) {
         case EV_ARRIVAL:   kernel_admit(p);            break;
         case EV_IO_DONE:   trace("P%d io done", p->pid); kernel_advance(p); break;
+        case EV_DISK_SUBMIT: submit_file_io(p); break;
         case EV_DISK_DONE: {
             /* If this was a page-in, measure the fault from start to end. */
             bool pagein = p && p->state == P_WAITING && p->wait_reason == W_PAGE;
@@ -210,7 +225,7 @@ static int usable_frames(void)
 {
     int c = 0;
     for (int i = 0; i < nframes; i++)
-        if (!frames[i].used || !frames[i].loading) c++;
+        if (!frames[i].used || mem_evictable(i)) c++;
     return c;
 }
 
@@ -245,12 +260,12 @@ static void execute_tick(void)
 
     int page = proc_peek_ref(p), frame;
     if (cfg.paging && !p->page_table[page].valid && usable_frames() == 0) {
-        /* Every frame is loading a page, so nothing can be evicted. The
+        /* Every frame is reserved, so nothing can be evicted. The
          * kernel spends the tick on the fault and the process waits. */
         cpu_kernel_ticks++;
         gantt_record(-1);
         frame_waits++;
-        trace("P%d page %d FAULT: every frame is loading, P%d waits", p->pid, page, p->pid);
+        trace("P%d page %d FAULT: no frame available, P%d waits", p->pid, page, p->pid);
         proc_set_state(p, P_WAITING, W_PAGE);
         q_push(&frame_waiters, p);
         running = NULL;
@@ -296,8 +311,9 @@ static void account(void)
 
 void kernel_run(void)
 {
-    while (finished < nprocs && now < cfg.max_ticks) {
+    while (finished < nprocs) {
         deliver_events();
+        if (finished == nprocs || now == cfg.max_ticks) break;
         wake_frame_waiters();
         disk_kick();          /* after all the events, so they all compete */
 

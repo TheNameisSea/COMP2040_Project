@@ -24,6 +24,13 @@ with tempfile.TemporaryDirectory() as directory:
         if "finished=4/4 aborted=0" not in summary:
             raise AssertionError(f"Seed {seed} failed to finish all four processes\n{summary}")
 
+    # Vary only simulated I/O. Every other workload line must stay identical.
+    without_io = generate("--seed", "17", "--io", "0")
+    with_io = generate("--seed", "17", "--io", "1")
+    assert without_io.splitlines() == [
+        line for line in with_io.splitlines() if not line.startswith(b"    io ")
+    ]
+
     for example in ("short", "local", "random"):
         sample_path = Path("workloads/gen") / f"{example}.txt"
         data = sample_path.read_bytes()

@@ -51,6 +51,9 @@ def main():
     # Changing locality or the disk pattern preserves the other workload parameters.
     pages = random.Random(structure.getrandbits(64))
     disk = random.Random(structure.getrandbits(64))
+    io_choices = random.Random(f"{args.seed}:io")
+    io_lengths = random.Random(f"{args.seed}:io-length")
+    disk_choices = random.Random(f"{args.seed}:disk-choice")
     cylinder = disk.randrange(200)
     window = min(3, args.pages)
 
@@ -69,9 +72,9 @@ def main():
                     page = pages.randrange(args.pages)
                 refs.append(str(page))
             print(f"    cpu {length} refs={','.join(refs)}")
-            if structure.random() < args.io:
-                print(f"    io {structure.randint(*args.io_len)}")
-            if structure.random() < args.disk:
+            if io_choices.random() < args.io:
+                print(f"    io {io_lengths.randint(*args.io_len)}")
+            if disk_choices.random() < args.disk:
                 if args.disk_pattern == "local":
                     cylinder = disk.randint(max(0, cylinder - 5), min(199, cylinder + 5))
                 else:
