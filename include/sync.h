@@ -52,7 +52,13 @@ bool res_acquire(pcb_t *p, resource_t *r, int n);
 void res_grant_waiters(resource_t *r);
 void res_release(pcb_t *p, resource_t *r, int n);
 
-/* Called every cfg.deadlock_interval ticks. You write this one. */
+/* Called every cfg.deadlock_interval ticks. With --recover it also kills
+ * victims until no deadlock is left (theme 8, DECISION.md D-12). */
 void deadlock_check(void);
+
+/* Theme 8 statistics, printed only with --recover. */
+extern int  dl_found;        /* checks that found a deadlock */
+extern long dl_lost_work;    /* cpu ticks done by the killed processes */
+extern long dl_delay_total;  /* sum of (detection tick - tick the deadlock formed) */
 
 #endif

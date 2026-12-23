@@ -240,6 +240,29 @@ done
 check "Generator: 100 seeds x 4 finishes, samples, repeatability, locality, disk and limits" \
       "python3 tests/generator.py" "generator checks passed"
 
+# --- theme 8: deadlock recovery (D-12), hand-computed in docs/checks/recover.md
+tb="$BIN workloads/recover_textbook.txt --sched fcfs --no-paging --deadlock-every 5"
+check_no "Recovery textbook: safe state at t=15 is not a deadlock" "$tb" "DEADLOCK t=15"
+check "Recovery textbook: P1..P4 (pids 2-5) deadlocked at t=20" "$tb" "DEADLOCK t=20 pids: 2 3 4 5"
+check_no "Recovery off: no recovery lines without --recover" "$tb" "deadlocks="
+check "Recovery textbook, min-work: kills P4 (pid 5), the least cpu" \
+      "$tb --recover min-work" "RECOVER t=20 kill P5"
+check "Recovery textbook, min-work: 1 kill, lost 2, delay 4" \
+      "$tb --recover min-work" "deadlocks=1 kills=1 lost_work=2 avg_detect_delay=4.00"
+check "Recovery textbook, min-work: every other process finishes" \
+      "$tb --recover min-work" "finished=4/5"
+check "Recovery textbook, max-held: kills P2 (pid 3), the most held" \
+      "$tb --recover max-held" "RECOVER t=20 kill P3"
+check "Recovery textbook, max-held: 1 kill, lost 5, delay 4" \
+      "$tb --recover max-held" "deadlocks=1 kills=1 lost_work=5 avg_detect_delay=4.00"
+dl="$BIN workloads/deadlock.txt --sched rr --quantum 2 --deadlock-every 5 --max-ticks 60 --no-paging"
+check "Recovery deadlock.txt, min-work: kills B (4 cpu ticks)" \
+      "$dl --recover min-work" "deadlocks=1 kills=1 lost_work=4 avg_detect_delay=3.00"
+check "Recovery deadlock.txt, max-held: tie, lower pid A (5 cpu ticks)" \
+      "$dl --recover max-held" "RECOVER t=15 kill P1"
+check "Recovery deadlock.txt: C and the survivor finish" \
+      "$dl --recover min-work" "finished=2/3"
+
 echo "---"
 echo "$pass passed, $skip skipped (not implemented yet), $([ $fail = 0 ] && echo 0 || echo some) failed"
 exit $fail

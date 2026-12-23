@@ -1,0 +1,57 @@
+# Theme 8 hand check: the detection example of textbook Sec. 8.6.2.
+# Resources A 7, B 2, C 6. The Allocation matrix is the textbook's. ossim
+# waits for one resource at a time, so each Request is one blocked acquire.
+# Hand-computed in docs/checks/recover.md:
+#   ./ossim workloads/recover_textbook.txt --sched fcfs --no-paging --deadlock-every 5 --recover min-work
+# t=15: P1, P3, P4 wait, P2 is in io: the textbook's safe state, no deadlock.
+# t=16: P2 asks for one more C. t=20: DEADLOCK pids 2 3 4 5 (P1..P4).
+# min-work kills P4 (lost 2), max-held kills P2 (lost 5).
+
+resource A 7
+resource B 2
+resource C 6
+
+process P0 arrive=0 pages=1
+    acquire B 1
+    io 40
+    release B 1
+end
+
+process P1 arrive=0 pages=1
+    acquire A 2
+    cpu 4
+    acquire A 2
+    cpu 1
+    release A 4
+end
+
+process P2 arrive=0 pages=1
+    acquire A 3
+    acquire C 3
+    cpu 5
+    io 7
+    acquire C 1
+    cpu 1
+    release A 3
+    release C 4
+end
+
+process P3 arrive=0 pages=1
+    acquire A 2
+    acquire B 1
+    acquire C 1
+    cpu 3
+    acquire A 1
+    cpu 1
+    release A 3
+    release B 1
+    release C 1
+end
+
+process P4 arrive=0 pages=1
+    acquire C 2
+    cpu 2
+    acquire C 2
+    cpu 1
+    release C 4
+end

@@ -72,6 +72,9 @@ void sync_signal(pcb_t *p, ksem_t *s)
     }
 }
 
+/* Tick of each process's last block on a resource, for avg_detect_delay. */
+static tick_t res_blocked_at[MAX_PROCS + 1];
+
 bool res_acquire(pcb_t *p, resource_t *r, int n)
 {
     if (n > r->total) die("P%d requests %d of '%s' but only %d exist", p->pid, n, r->name, r->total);
@@ -82,6 +85,7 @@ bool res_acquire(pcb_t *p, resource_t *r, int n)
         return true;
     }
     r->requested[p->pid] = n;
+    res_blocked_at[p->pid] = now;
     q_push(&r->waiters, p);
     proc_set_state(p, P_WAITING, W_RES);
     trace("P%d acquire(%s,%d) blocks (available %d)", p->pid, r->name, n, r->available);
@@ -125,9 +129,10 @@ static void return_allocation(int pid, int work[])
     for (int r = 0; r < nres; r++) work[r] += resources[r].allocated[pid];
 }
 
-void deadlock_check(void)
+/* Fill stuck[] (by pid) with the deadlocked processes. Returns true if
+ * there are any. */
+static bool find_deadlock(bool stuck[MAX_PROCS + 1])
 {
-    static bool reported[MAX_PROCS + 1];
     int work[MAX_RES], head[MAX_RES] = {0};
     bool holds[MAX_PROCS + 1] = {false};
     for (int r = 0; r < nres; r++) {
@@ -159,7 +164,8 @@ void deadlock_check(void)
     /* Report stuck holders and FIFO predecessors obstructing those holders.
      * A trailing waiter with no allocation cannot obstruct anyone holding
      * resources and is only a bystander. */
-    bool stuck[MAX_PROCS + 1] = {false}, any = false;
+    bool any = false;
+    memset(stuck, 0, (MAX_PROCS + 1) * sizeof(bool));
     for (int r = 0; r < nres; r++) {
         queue_t *q = &resources[r].waiters;
         bool blocks_holder = false;
@@ -169,11 +175,74 @@ void deadlock_check(void)
             if (blocks_holder) { stuck[pid] = true; any = true; }
         }
     }
-    if (memcmp(reported, stuck, sizeof(stuck)) == 0) return;
-    memcpy(reported, stuck, sizeof(stuck));
-    if (!any) return;
+    return any;
+}
+
+static void print_deadlock(const bool stuck[])
+{
     printf("DEADLOCK t=%ld pids:", now);
     for (int i = 0; i < nprocs; i++)
         if (stuck[procs[i].pid]) printf(" %d", procs[i].pid);
     printf("\n");
+}
+
+/* Theme 8: victim selection. The key is smaller for a better victim, and
+ * on equal keys the lower pid wins (procs[] is in pid order).
+ *   min-work  the least cpu_time, so the least work is lost
+ *   max-held  the most resource instances held, so the most is freed */
+static long victim_key(const pcb_t *p)
+{
+    if (strcmp(cfg.recover_name, "min-work") == 0) return p->cpu_time;
+    long held = 0;
+    for (int r = 0; r < nres; r++) held += resources[r].allocated[p->pid];
+    return -held;
+}
+
+static pcb_t *choose_victim(const bool stuck[])
+{
+    pcb_t *best = NULL;
+    for (int i = 0; i < nprocs; i++)
+        if (stuck[procs[i].pid] && (!best || victim_key(&procs[i]) < victim_key(best)))
+            best = &procs[i];
+    return best;
+}
+
+int  dl_found = 0;
+long dl_lost_work = 0, dl_delay_total = 0;
+
+void deadlock_check(void)
+{
+    static bool reported[MAX_PROCS + 1];
+    bool stuck[MAX_PROCS + 1];
+    bool any = find_deadlock(stuck);
+
+    if (!cfg.recover_name) {                 /* report only, each set once */
+        if (memcmp(reported, stuck, sizeof(stuck)) == 0) return;
+        memcpy(reported, stuck, sizeof(stuck));
+        if (any) print_deadlock(stuck);
+        return;
+    }
+    if (!any) return;
+
+    /* The deadlock formed when the last of its processes blocked. */
+    tick_t formed = 0;
+    for (int i = 0; i < nprocs; i++)
+        if (stuck[procs[i].pid] && res_blocked_at[procs[i].pid] > formed)
+            formed = res_blocked_at[procs[i].pid];
+    dl_found++;
+    dl_delay_total += now - formed;
+
+    /* Kill one victim at a time. kernel_abort() frees what it held and
+     * wakes the waiters that now fit, so detect again after each kill.
+     * Every stuck process waits in a resource queue (W_RES), as
+     * kernel_abort() requires. */
+    while (any) {
+        print_deadlock(stuck);
+        pcb_t *v = choose_victim(stuck);
+        printf("RECOVER t=%ld kill P%d (%s) policy=%s cpu=%ld\n",
+               now, v->pid, v->name, cfg.recover_name, v->cpu_time);
+        dl_lost_work += v->cpu_time;
+        kernel_abort(v);
+        any = find_deadlock(stuck);
+    }
 }

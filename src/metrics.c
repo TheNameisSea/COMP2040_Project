@@ -5,6 +5,7 @@
 #include "mem.h"
 #include "disk.h"
 #include "sched.h"
+#include "sync.h"
 
 void metrics_print_gantt(void)
 {
@@ -73,6 +74,10 @@ void metrics_report(void)
      * disk queue, seek and transfer. */
     printf("  avg_fault_service=%.2f\n",
            faults_served ? (double)fault_service_total / faults_served : 0);
+    if (cfg.recover_name)
+        printf("  deadlocks=%d kills=%d lost_work=%ld avg_detect_delay=%.2f recover=%s\n",
+               dl_found, aborted, dl_lost_work,
+               dl_found ? (double)dl_delay_total / dl_found : 0, cfg.recover_name);
 }
 
 void metrics_write_csv(const char *path)
