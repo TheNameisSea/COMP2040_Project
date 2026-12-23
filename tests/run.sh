@@ -263,6 +263,13 @@ check "Recovery deadlock.txt, max-held: tie, lower pid A (5 cpu ticks)" \
 check "Recovery deadlock.txt: C and the survivor finish" \
       "$dl --recover min-work" "finished=2/3"
 
+# --- experiment runner (tools/run_exp.py): the same deadlock.txt values as above
+rx="python3 tools/run_exp.py --workload workloads/deadlock.txt --base=--no-paging --vary sched=rr --vary quantum=2 --vary deadlock-every=5"
+check "Runner: min-work row has deadlocks 1, kills 1, lost 4, delay 3" \
+      "$rx --vary recover=min-work" "1,1,4,3.00"
+check "Runner: max-held row has deadlocks 1, kills 1, lost 5, delay 3" \
+      "$rx --vary recover=max-held" "1,1,5,3.00"
+
 echo "---"
 echo "$pass passed, $skip skipped (not implemented yet), $([ $fail = 0 ] && echo 0 || echo some) failed"
 exit $fail

@@ -261,6 +261,23 @@ The generator remains reproducible with identical options; generated
 files from earlier versions may differ.
 Files: gen/gen.py, tests/generator.py, workloads/gen/.
 
+## D-18: Experiment runner
+Date: 2026-12-23 · Status: proposed (B), A review pending
+Context: The final checkpoint needs three experiments, each averaged
+over workloads or seeds and shown as a plot or table (Task 3.1).
+Decision: `tools/run_exp.py` (Python 3) runs ossim over the product of
+`--vary NAME=V1,V2` values for each `--workload` file or each `--seeds`
+seed of `gen/gen.py`. It parses the key=value pairs of the report's
+summary block (no change to ossim output) and writes one CSV row per
+run. `--plot X:Y[:GROUP]` draws the mean of Y over workloads and seeds;
+matplotlib is optional (without it the means are printed). A value "-"
+leaves an option out, so one sweep can include runs without it.
+Why: One tool for all three experiments, reproducible from one command
+line per plot. It reads only the existing output, so it cannot change
+simulator behaviour. It is not submitted C code, so the no-library rule
+for the simulator is unaffected.
+Files: tools/run_exp.py, tests/run.sh.
+
 ## Open questions
 
 - **Q-4: Generator language.** Implemented in Python 3 using the standard

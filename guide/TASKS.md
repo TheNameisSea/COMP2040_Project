@@ -72,7 +72,7 @@ Critical path: theme code → experiment runner → experiments 2 and 3.
 
 | # | Task | Owner | Reviewer | Status |
 |---|---|---|---|---|
-| 3.1 | Experiment runner: sweep options, collect key=value / CSV, plot | B | A | |
+| 3.1 | Experiment runner: sweep options, collect key=value / CSV, plot | B | A | `tools/run_exp.py` (D-18), A review pending |
 | 3.2 | Theme 8: `--recover min-work\|max-held`, kill victims until no deadlock (a run without it behaves as before) | B | A | Implemented, `theme/deadlock-recovery`, A review pending |
 | 3.3 | Theme: hand-computed check, textbook Sec. 8.6.2 example, in `tests/run.sh` | B | A | docs/checks/recover.md, A review pending |
 | 3.4 | Experiment 1 (core): waiting and response time of the six schedulers vs amount of I/O | A | B | |
