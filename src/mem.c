@@ -1,11 +1,8 @@
 /*
  * mem.c: paging with global replacement.
  *
- * FIFO is given: it evicts the page that was loaded first.
- * TODO checkpoint 2: LRU with frames[i].last_used, and Clock with a hand
- * that goes round the frame table and frames[i].referenced (set on every
- * hit, cleared when the hand passes). Both are replacer_t, like FIFO. Put
- * them in all[] below when they work.
+ * FIFO uses installation time, LRU uses last access time, and Clock gives
+ * referenced pages a second chance.
  */
 #include <string.h>
 #include "mem.h"
@@ -15,38 +12,59 @@ int         nframes = 0;
 replacer_t *replacer = NULL;
 long        mem_hits = 0, mem_faults = 0, mem_evictions = 0;
 
-/* FIFO */
-static void fifo_init(void) {}
+static void no_init(void) {}
+static void no_frame_update(int f) { (void)f; }
 
+bool mem_evictable(int f)
+{
+    return frames[f].used && !frames[f].loading && !frames[f].awaiting_retry;
+}
+
+/* FIFO */
 static int fifo_victim(void)
 {
     int best = -1;
     for (int i = 0; i < nframes; i++) {
-        if (!frames[i].used || frames[i].loading) continue;
+        if (!mem_evictable(i)) continue;
         if (best < 0 || frames[i].loaded_at < frames[best].loaded_at) best = i;
     }
     return best;
 }
 
-static void fifo_on_hit(int f)     { (void)f; }
 static void fifo_on_install(int f) { frames[f].loaded_at = now; }
 
-static replacer_t rep_fifo = { "fifo", fifo_init, fifo_victim, fifo_on_hit, fifo_on_install };
+static replacer_t rep_fifo = { "fifo", no_init, fifo_victim, no_frame_update, fifo_on_install };
 
-/* LRU
- * TODO: the victim is the frame with the smallest last_used, among frames
- * with used && !loading. last_used has to be updated on every hit. Look at
- * mem_access() below before you do it again in on_hit. */
-static void lru_init(void) { die("replacement 'lru' is not implemented yet (src/mem.c)"); }
-static replacer_t rep_lru = { "lru", lru_init, NULL, NULL, NULL };
+/* mem_access and mem_install already record the most recent use. */
+static int lru_victim(void)
+{
+    int best = -1;
+    for (int i = 0; i < nframes; i++) {
+        if (!mem_evictable(i)) continue;
+        if (best < 0 || frames[i].last_used < frames[best].last_used) best = i;
+    }
+    return best;
+}
 
-/* Clock
- * TODO: second chance. Keep a `hand` that stays between calls. Move it
- * round the frames: if referenced is true, clear it and go on; the first
- * frame with referenced == false is the victim. Skip frames that are free
- * or still loading. */
-static void clock_init(void) { die("replacement 'clock' is not implemented yet (src/mem.c)"); }
-static replacer_t rep_clock = { "clock", clock_init, NULL, NULL, NULL };
+static replacer_t rep_lru = { "lru", no_init, lru_victim, no_frame_update, no_frame_update };
+
+static int clock_hand;
+static void clock_init(void) { clock_hand = 0; }
+
+static int clock_victim(void)
+{
+    /* A first pass can clear every resident bit. The next finds a victim. */
+    for (int i = 0; i < 2 * nframes; i++) {
+        int f = clock_hand;
+        clock_hand = (f + 1) % nframes;
+        if (!mem_evictable(f)) continue;
+        if (!frames[f].referenced) return f;
+        frames[f].referenced = false;
+    }
+    return -1;
+}
+
+static replacer_t rep_clock = { "clock", clock_init, clock_victim, no_frame_update, no_frame_update };
 
 static replacer_t *all[] = { &rep_fifo, &rep_lru, &rep_clock };
 
@@ -88,6 +106,7 @@ mem_result_t mem_access(pcb_t *p, int page, int *frame_out)
     pte_t *pte = &p->page_table[page];
     if (pte->valid) {
         mem_hits++;
+        frames[pte->frame].awaiting_retry = false;
         frames[pte->frame].last_used  = now;
         frames[pte->frame].referenced = true;
         replacer->on_hit(pte->frame);
@@ -123,6 +142,7 @@ void mem_install(int f)
     pcb_t *p = proc_by_pid(fr->pid);
     if (!p) die("mem_install: unknown pid %d", fr->pid);
     fr->loading   = false;
+    fr->awaiting_retry = true;
     fr->loaded_at = now;
     fr->last_used = now;
     fr->referenced = true;

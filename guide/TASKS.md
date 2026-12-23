@@ -37,14 +37,14 @@ finishes under all six schedulers.
 
 | # | Task | Owner | Reviewer | Branch | Status |
 |---|---|---|---|---|---|
-| 2.1 | LRU in `src/mem.c` (12 faults on `paging_p1.txt`, 3 frames) | A | B | `mem/lru` | |
-| 2.2 | Clock in `src/mem.c` + our own hand-computed Clock case | A | B | `mem/clock` | |
+| 2.1 | LRU in `src/mem.c` (12 faults on `paging_p1.txt`, 3 frames) | A | B | `mem/lru` | Tested locally, B review pending |
+| 2.2 | Clock in `src/mem.c` + our own hand-computed Clock case | A | B | `mem/clock` | 7 faults as traced, B review pending |
 | 2.3 | SSTF in `src/disk.c` (236) | B | A | `disk/schedulers` | Implemented and tested; A review pending |
 | 2.4 | SCAN with `via[]` (236, `--direction down`) | B | A | `disk/schedulers` | Implemented and tested; A review pending |
 | 2.5 | C-LOOK (322, `--direction up`) | B | A | `disk/schedulers` | Implemented and tested; A review pending |
-| 2.6 | Workload generator: processes, bursts, I/O, page locality, disk patterns | A | B | `gen/*` | |
-| 2.7 | Choose theme, write plan (record in DECISION.md) | A+B | | | |
-| 2.8 | Progress report 2: the new parts, how we checked them, who did what, the theme and a few lines of plan | A+B | | `docs/report2` | |
+| 2.6 | Workload generator: processes, bursts, I/O, page locality, disk patterns | A | B | `gen/workload` | Tested locally, B review pending |
+| 2.7 | Choose theme, write plan (record in DECISION.md) | A+B | | `theme/deadlock-recovery` | Theme 8, deadlock recovery (D-12) |
+| 2.8 | Progress report 2: the new parts, how we checked them, who did what, the theme and a few lines of plan | A+B | | `docs/report2` | Group report in docs/report2.tex |
 
 Done when: LRU 12 faults, our own Clock case, and disk 640 / 236 / 236 / 322
 all PASS. Theme can still change until **Week 13**. A theme of our own must
@@ -55,11 +55,11 @@ be agreed with the instructors **before Week 12**.
 | # | Task | Owner | Reviewer | Status |
 |---|---|---|---|---|
 | 3.1 | Experiment runner: sweep options, collect key=value / CSV, plot | B | A | |
-| 3.2 | Theme: code behind a command-line option (a run without it behaves as before) | A+B (split when chosen) | | |
-| 3.3 | Theme: hand-computed check in `tests/run.sh` | | | |
+| 3.2 | Theme 8: `--recover min-work\|max-held`, kill victims until no deadlock (a run without it behaves as before) | B | A | |
+| 3.3 | Theme: hand-computed check, textbook Sec. 8.6.2 example, in `tests/run.sh` | B | A | |
 | 3.4 | Experiment 1 (core): waiting and response time of the six schedulers vs amount of I/O | A | B | |
 | 3.5 | Experiment 2 (core): thrashing as frames go down for FIFO, LRU, Clock; Belady for FIFO but not LRU | B | A | |
-| 3.6 | Experiment 3 (theme) | A+B | | |
+| 3.6 | Experiment 3 (theme): detection interval vs unnoticed time and lost work; A adds resource ops to the generator | B (+A) | A | |
 | 3.7 | Report, 8–10 pages: design, checks against hand-computed cases, the 3 experiments | A+B | | |
 | 3.8 | 10-minute presentation with a demo (theme included), questions to each member | A+B | | |
 | 3.9 | Confidential peer assessment (each) | A, B | | |

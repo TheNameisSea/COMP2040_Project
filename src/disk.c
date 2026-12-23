@@ -25,6 +25,7 @@ long disk_total_movement = 0, disk_served = 0, disk_wait_total = 0;
 static dreq_t pending[MAX_DISK_REQ];
 static int    npending = 0;
 static dreq_t active;
+static tick_t active_started;
 static bool   busy = false;
 static int    head = 0;
 static int    direction = +1;
@@ -143,7 +144,7 @@ void disk_kick(void)
     }
     move += labs((long)active.cylinder - at);
     disk_total_movement += move;
-    disk_wait_total     += now - active.submitted;
+    active_started = now;
     head = active.cylinder;
     busy = true;
     tick_t service = (move * cfg.seek_cost + cfg.seek_speed - 1) / cfg.seek_speed
@@ -173,6 +174,7 @@ void disk_on_complete(void)
     if (!busy) die("EV_DISK_DONE while the disk is idle");
     busy = false;
     disk_served++;
+    disk_wait_total += active_started - active.submitted;
     pcb_t *p = proc_by_pid(active.pid);
     if (!p) die("disk completion for unknown pid %d", active.pid);
 

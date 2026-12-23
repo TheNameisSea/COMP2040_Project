@@ -63,6 +63,7 @@ const char *ev_name(ev_type_t t)
     switch (t) {
     case EV_ARRIVAL:   return "ARRIVAL";
     case EV_IO_DONE:   return "IO_DONE";
+    case EV_DISK_SUBMIT: return "DISK_SUBMIT";
     case EV_DISK_DONE: return "DISK_DONE";
     }
     return "?";

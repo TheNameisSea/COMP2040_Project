@@ -132,14 +132,132 @@ Decision:
 Why: Older-first is fair and deterministic, and every rule is visible in
 docs/checks/disk.md (workloads/disk_arrivals.txt has an SSTF tie).
 
+## D-12: Theme 8, deadlock recovery
+Date: 2026-12-07 · Decided by: both · Status: accepted (plan)
+Context: Q-5. Guide Section 6, theme 8: kill a victim with kernel_abort(),
+or restart it, with at least two ways to choose the victim. Check: the
+detection example of textbook Sec. 8.6.2. Question: how does the detection
+interval trade unnoticed deadlock against lost work?
+Decision:
+- Recovery by **killing** (kernel_abort), one victim at a time: after each
+  kill, run detection again until no deadlock is left. Restart is a stretch
+  goal only.
+- Turned on by `--recover POLICY`. Without it, deadlock_check() only
+  reports, exactly as now, so every existing test gives the same output.
+- Two victim policies, ties to the lower pid:
+  - `min-work`: the deadlocked process with the least cpu_time (least
+    work lost).
+  - `max-held`: the one holding the most resource instances (frees the
+    most at once, so fewer kills).
+- New summary lines, printed only with --recover: number of deadlocks
+  found, lost_work (sum of cpu_time of killed processes) and
+  avg_detect_delay (detection tick minus the tick the deadlock formed,
+  which is the last time one of its processes blocked on a resource).
+- Files: src/sync.c (recovery, policies), src/main.c and include/sim.h
+  (the option), src/metrics.c (the summary lines). The last three are
+  outside our usual files, which this entry allows.
+Plan:
+1. Hand check: build the Sec. 8.6.2 example (A 7, B 2, C 6 instances;
+   P0..P4; P2's extra request for one C makes P1..P4 deadlocked) as a
+   workload, and compute by hand the victims and kills of each policy.
+2. Implement the option and both policies, with the check in tests/run.sh.
+3. Experiment 3: sweep --deadlock-every (e.g. 1, 2, 5, 10, 20, 50) with both
+   policies on generated workloads with resource contention; plot
+   avg_detect_delay and lost_work against the interval.
+Owner: B (recovery code, hand check, experiment); A (resource ops in the
+workload generator, review). Split can change until Week 13.
+
+## D-13: Clock reference bits and LRU ties (Q-10)
+
+**Q-10. Clock reference bits.** Installing a page or hitting it sets its
+reference bit. Only a Clock scan clears the bit. The hand starts at frame
+0, stays in place while free frames fill, and resumes just past the last
+victim. Free and loading frames are skipped. LRU breaks equal timestamps
+by taking the lowest eligible frame index.
+
+## D-14: Tick boundaries and metric corrections
+Date: 2026-12-20 · Status: implemented, team review pending
+Context: The Guide, Section 1, defines a CPU burst of N ticks starting at
+t as finishing at t + N. Lecture 4 defines response time and throughput,
+and Lecture 9 distinguishes disk queue waiting from service time.
+Decision:
+- A file request following a CPU burst is submitted at the completion
+  boundary through EV_DISK_SUBMIT. All events due at that tick are
+  delivered before the disk policy selects a request.
+- Deliver completion events at --max-ticks, and stop before counting
+  another idle tick when the last process has finished.
+- Average disk waiting time uses completed requests for both the sum and
+  count. Average CPU response uses completed processes with a first
+  dispatch; report N/A when none has one.
+Why: These changes correct timing and statistics in the starter code.
+For example, cpu 1 followed by disk 0 with the head at 0 finishes at
+t=2. A process containing only io 1 finishes at t=1, including with
+--max-ticks 1. For disk_arrivals.txt with upward SCAN and --max-ticks 12,
+two requests have completed, with waits of 0 and 2 (mean 1.00).
+Files: src/kernel.c, src/event.c, include/event.h, src/disk.c,
+src/metrics.c.
+
+## D-15: Resource release and FIFO-aware deadlock detection
+Date: 2026-12-20 · Status: implemented, team review pending
+Context: The starter allocator grants resource requests in FIFO order.
+The detection algorithm in Section 8.6.2 assumes a fitting request can
+proceed; FIFO can prevent that. The original normal exit also left held
+resource instances allocated.
+Decision:
+- Return held resource instances on normal termination, using the same
+  release logic as kernel_abort(). Recheck FIFO waiters after removing
+  an aborted process from its queue.
+- Extend the multi-instance detection reduction to respect queue order.
+  Start with Available and the allocations of processes that can proceed
+  outside resource queues. Repeatedly reduce fitting requests at queue
+  heads, returning each hypothetical finisher's Allocation to Work.
+  Report remaining holders and their blocked FIFO predecessors.
+Why: With two instances of R, A holds one, B queues for two, and then A
+queues for one. The free instance cannot be granted to A ahead of B,
+so neither can progress. The detector reports both pids. This extension
+preserves the starter allocation rule and supports the Theme 8 recovery
+plan. Semaphore dependencies remain outside the resource-only detector.
+Files: src/sync.c, include/sync.h, src/kernel.c.
+
+## D-16: Protect a page until its faulting reference retries
+Date: 2026-12-20 · Status: implemented, team review pending
+Context: Two processes with one CPU tick each and one physical frame
+can repeatedly evict each other's newly loaded pages with --seek-cost 0.
+The Guide explicitly protects frames during loading. Extending that
+protection until the retry is a simulation design choice.
+Decision: Set awaiting_retry when a page is installed and clear it on
+the owner's first successful reference. FIFO, LRU and Clock use the
+same mem_evictable() check. A process waits for a frame when every frame
+is reserved.
+Why: Each completed page-in can enable useful CPU work. The two-process
+example finishes with two faults under each of the three policies.
+Record this additional eligibility rule when interpreting the final
+memory-pressure experiment.
+Files: src/mem.c, include/mem.h, src/kernel.c.
+
+## D-17: Independent random streams for controlled workloads
+Date: 2026-12-20 · Status: implemented, team review pending
+Context: Guide Section 5 suggests an experiment varying the amount of
+I/O. Lecture 4, slide 50, calls for fixed arrivals and CPU bursts in
+controlled comparisons. Previously an I/O length draw could change
+subsequent CPU burst lengths and arrivals.
+Decision: Use separate seeded streams for CPU structure, page references,
+disk cylinders, I/O decisions, I/O lengths and disk decisions.
+Regenerate workloads/gen/short.txt, local.txt and random.txt with the
+existing documented commands.
+Why: With seed 17, changing --io from 0 to 1 preserves arrivals,
+priorities, CPU bursts, page references and explicit disk requests.
+The generator remains reproducible with identical options; generated
+files from earlier versions may differ.
+Files: gen/gen.py, tests/generator.py, workloads/gen/.
+
 ## Open questions
 
 - **Q-3: Tie-breaking in SJF/SRTF/PRIO.** Equal keys: FIFO order of entering
   the ready queue, or lower pid? Implemented as FIFO in D-7; B review pending.
   Owner: A.
-- **Q-4: Generator language.** Python is the obvious choice (no build step).
-- **Q-5: Theme.** Choose by Week 12, can change until Week 13. Needs a
-  hand-computed check, one experiment, and a part of the presentation.
+- **Q-4: Generator language.** Implemented in Python 3 using the standard
+  library so the runner can invoke it directly with a seed.
 - **Q-8: PRIO details.** Fresh quantum after being preempted by a higher
   priority? Equal-priority arrival waits for the quantum to end? Implemented
   in D-8; B review pending. Owner: A.

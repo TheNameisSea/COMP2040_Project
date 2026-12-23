@@ -81,7 +81,7 @@ check_no "Deadlock detection (2 instances): blocked but not deadlocked" \
 check "Deadlock detection (2 instances): non-deadlocked processes finish" \
       "$BIN workloads/no_deadlock_multi.txt --sched fcfs --deadlock-every 1 --no-paging" "finished=2/2"
 
-for s in sjf srtf prio mlfq; do
+for s in fcfs sjf srtf prio mlfq; do
     check "Producer/consumer completes under $s" \
           "$BIN workloads/producer_consumer.txt --sched $s --quantum 2 --no-paging" "finished=2/2"
 done
@@ -184,10 +184,31 @@ check "Mixed workload finishes under mlfq with paging" \
 check "Mixed workload finishes under mlfq with one frame" \
       "$BIN workloads/mixed.txt --sched mlfq --quantum 3 --frames 1" "finished=4/4"
 
+# CP1 feedback: the sums and timelines are in docs/checks/cp1_hand.md.
+hand="$BIN workloads/cp1_hand.txt --quantum 2 --no-paging"
+check "SJF hand trace on four jobs" "$hand --sched sjf" \
+      "avg_turnaround=7.00 avg_waiting=4.00 avg_response=4.00"
+check "SRTF hand trace on four jobs" "$hand --sched srtf" \
+      "avg_turnaround=5.25 avg_waiting=2.25 avg_response=0.50"
+check "PRIO hand trace on four jobs" "$hand --sched prio" \
+      "avg_turnaround=6.00 avg_waiting=3.00 avg_response=1.25"
+check "MLFQ hand trace on four jobs" "$hand --sched mlfq" \
+      "avg_turnaround=7.25 avg_waiting=4.25 avg_response=1.25"
+
 # --- checkpoint 2 ----------------------------------------------------------
 check "Paging: LRU, 3 frames -> 12 faults (textbook Sec. 10.4.4)" \
       "$BIN workloads/paging_p1.txt --frames 3 --replace lru" "page_faults=12"
-# TODO: a Clock case you computed by hand (the textbook has none, make one).
+# One hand trace across two bursts, worked in docs/checks/clock.md.
+check "Clock second chance with three frames" \
+      "$BIN workloads/clock_check.txt --frames 3 --replace clock" "page_faults=7"
+check "FIFO on the Clock comparison" \
+      "$BIN workloads/clock_check.txt --frames 3 --replace fifo" "page_faults=8"
+check "LRU on the Clock comparison" \
+      "$BIN workloads/clock_check.txt --frames 3 --replace lru" "page_faults=6"
+for policy in lru clock; do
+    check "Mixed workload with one frame under $policy" \
+          "$BIN workloads/mixed.txt --sched rr --frames 1 --replace $policy" "finished=4/4"
+done
 
 check "Disk: SSTF, head 53 -> 236" \
       "$BIN workloads/disk_textbook.txt --no-paging --head 53 --disk sstf" "head_movement=236"
@@ -215,6 +236,9 @@ for d in sstf scan clook; do
     check "Mixed workload finishes with paging and $d" \
           "$BIN workloads/mixed.txt --sched rr --quantum 3 --frames 6 --disk $d" "finished=4/4"
 done
+
+check "Generator: 100 seeds x 4 finishes, samples, repeatability, locality, disk and limits" \
+      "python3 tests/generator.py" "generator checks passed"
 
 echo "---"
 echo "$pass passed, $skip skipped (not implemented yet), $([ $fail = 0 ] && echo 0 || echo some) failed"
