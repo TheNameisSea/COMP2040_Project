@@ -42,6 +42,7 @@ typedef struct config {
     int         transfer_cost;   /* ticks to transfer once the head is there */
     tick_t      max_ticks;       /* stop after this many ticks */
     int         deadlock_interval; /* call deadlock_check() every N ticks, 0 = never */
+    const char *recover_name;    /* --recover min-work|max-held, NULL = only report (theme 8) */
     bool        paging;          /* false: every reference is a hit */
     bool        trace;           /* --trace */
     bool        gantt;           /* --gantt */

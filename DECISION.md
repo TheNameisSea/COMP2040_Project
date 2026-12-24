@@ -40,7 +40,7 @@ Decision: `CLAUDE.md` is in `.gitignore`; each member keeps their own.
 Why: It is personal tool configuration, not part of the submission.
 
 ## D-4: Deadlock detection with the Sec. 8.6.2 algorithm, report only
-Date: 2026-11-12 · Decided by: B · Status: accepted
+Date: 2026-11-12 · Decided by: B · Status: extended by D-15 (FIFO-aware reduction)
 Context: Q-1 (method) and Q-2 (recovery).
 Options: wait-for graph (one instance per resource) or the detection
 algorithm of Sec. 8.6.2 (several instances); report only or kill a victim.
@@ -54,7 +54,7 @@ and it is what themes 7 and 8 build on. Recovery is optional in the Guide.
 ---
 
 ## D-7: FIFO ties and strict SRTF preemption (Q-3)
-Date: 2026-11-13 · Decided by: A implementation · Status: open (B review pending)
+Date: 2026-11-13 · Decided by: A · Status: accepted (reviewed by B)
 Context: Equal burst lengths or priorities need a deterministic order.
 Decision: SJF/SRTF use the current CPU burst as their key; PRIO uses the
 priority number. Each uses its own queue_t and q_pop_min, so equal keys
@@ -67,7 +67,7 @@ changing the kernel. Hand calculations are in docs/checks/sjf.md,
 docs/checks/srtf.md and docs/checks/prio.md.
 
 ## D-8: PRIO quantum and preemption rules (Q-8)
-Date: 2026-11-13 · Decided by: A implementation · Status: open (B review pending)
+Date: 2026-11-13 · Decided by: A · Status: accepted (reviewed by B)
 Context: Decide what happens to a partial quantum after interruption, and
 when equal- or lower-priority processes may take the CPU.
 Decision: A strictly higher priority preempts immediately. Each dispatch
@@ -80,7 +80,7 @@ Why: This matches the scaffold's RR convention and the Person A guide.
 workloads/prio_check.txt makes the fresh-quantum choice observable.
 
 ## D-9: LF endings for shell tests
-Date: 2026-11-13 · Decided by: A implementation · Status: open (B review pending)
+Date: 2026-11-13 · Decided by: A · Status: accepted (reviewed by B)
 Context: The first WSL make test built successfully but sh rejected the
 checked-out CRLF tests/run.sh with a carriage-return error and an unexpected
 elif. Windows checkouts must preserve executable shell syntax for WSL.
@@ -133,7 +133,7 @@ Why: Older-first is fair and deterministic, and every rule is visible in
 docs/checks/disk.md (workloads/disk_arrivals.txt has an SSTF tie).
 
 ## D-12: Theme 8, deadlock recovery
-Date: 2026-12-07 · Decided by: both · Status: accepted (plan)
+Date: 2026-12-07 · Decided by: both · Status: accepted, implemented 2026-12-23
 Context: Q-5. Guide Section 6, theme 8: kill a victim with kernel_abort(),
 or restart it, with at least two ways to choose the victim. Check: the
 detection example of textbook Sec. 8.6.2. Question: how does the detection
@@ -153,9 +153,19 @@ Decision:
   found, lost_work (sum of cpu_time of killed processes) and
   avg_detect_delay (detection tick minus the tick the deadlock formed,
   which is the last time one of its processes blocked on a resource).
-- Files: src/sync.c (recovery, policies), src/main.c and include/sim.h
-  (the option), src/metrics.c (the summary lines). The last three are
-  outside our usual files, which this entry allows.
+- Files: src/sync.c (recovery, policies), include/sync.h (statistics),
+  src/main.c and include/sim.h (the option), src/metrics.c (the summary
+  line). The last four are outside our usual files, which this entry allows.
+Implementation notes (2026-12-23):
+- Built on the FIFO-aware detector of D-15, so the candidates are all
+  stuck processes, including one that holds nothing but blocks a holder.
+  All of them wait in a resource queue, as kernel_abort() requires.
+- Output with --recover: one `RECOVER t=<tick> kill P<pid> (<name>)
+  policy=<p> cpu=<n>` line after each DEADLOCK line, and the summary line
+  `deadlocks= kills= lost_work= avg_detect_delay= recover=`.
+- The deadlock forms at the last res_acquire() block among its processes;
+  the delay is counted once per check that finds a deadlock.
+- --recover needs --deadlock-every N > 0.
 Plan:
 1. Hand check: build the Sec. 8.6.2 example (A 7, B 2, C 6 instances;
    P0..P4; P2's extra request for one C makes P1..P4 deadlocked) as a
@@ -176,7 +186,7 @@ victim. Free and loading frames are skipped. LRU breaks equal timestamps
 by taking the lowest eligible frame index.
 
 ## D-14: Tick boundaries and metric corrections
-Date: 2026-12-20 · Status: implemented, team review pending
+Date: 2026-12-20 · Status: accepted (reviewed by B, PR #5)
 Context: The Guide, Section 1, defines a CPU burst of N ticks starting at
 t as finishing at t + N. Lecture 4 defines response time and throughput,
 and Lecture 9 distinguishes disk queue waiting from service time.
@@ -198,7 +208,7 @@ Files: src/kernel.c, src/event.c, include/event.h, src/disk.c,
 src/metrics.c.
 
 ## D-15: Resource release and FIFO-aware deadlock detection
-Date: 2026-12-20 · Status: implemented, team review pending
+Date: 2026-12-20 · Status: accepted (reviewed by B, PR #5)
 Context: The starter allocator grants resource requests in FIFO order.
 The detection algorithm in Section 8.6.2 assumes a fitting request can
 proceed; FIFO can prevent that. The original normal exit also left held
@@ -220,7 +230,7 @@ plan. Semaphore dependencies remain outside the resource-only detector.
 Files: src/sync.c, include/sync.h, src/kernel.c.
 
 ## D-16: Protect a page until its faulting reference retries
-Date: 2026-12-20 · Status: implemented, team review pending
+Date: 2026-12-20 · Status: accepted (reviewed by B, PR #5)
 Context: Two processes with one CPU tick each and one physical frame
 can repeatedly evict each other's newly loaded pages with --seek-cost 0.
 The Guide explicitly protects frames during loading. Extending that
@@ -236,7 +246,7 @@ memory-pressure experiment.
 Files: src/mem.c, include/mem.h, src/kernel.c.
 
 ## D-17: Independent random streams for controlled workloads
-Date: 2026-12-20 · Status: implemented, team review pending
+Date: 2026-12-20 · Status: accepted (reviewed by B, PR #5)
 Context: Guide Section 5 suggests an experiment varying the amount of
 I/O. Lecture 4, slide 50, calls for fixed arrivals and CPU bursts in
 controlled comparisons. Previously an I/O length draw could change
@@ -251,15 +261,24 @@ The generator remains reproducible with identical options; generated
 files from earlier versions may differ.
 Files: gen/gen.py, tests/generator.py, workloads/gen/.
 
+## D-18: Experiment runner
+Date: 2026-12-23 · Status: proposed (B), A review pending
+Context: The final checkpoint needs three experiments, each averaged
+over workloads or seeds and shown as a plot or table (Task 3.1).
+Decision: `tools/run_exp.py` (Python 3) runs ossim over the product of
+`--vary NAME=V1,V2` values for each `--workload` file or each `--seeds`
+seed of `gen/gen.py`. It parses the key=value pairs of the report's
+summary block (no change to ossim output) and writes one CSV row per
+run. `--plot X:Y[:GROUP]` draws the mean of Y over workloads and seeds;
+matplotlib is optional (without it the means are printed). A value "-"
+leaves an option out, so one sweep can include runs without it.
+Why: One tool for all three experiments, reproducible from one command
+line per plot. It reads only the existing output, so it cannot change
+simulator behaviour. It is not submitted C code, so the no-library rule
+for the simulator is unaffected.
+Files: tools/run_exp.py, tests/run.sh.
+
 ## Open questions
 
-- **Q-3: Tie-breaking in SJF/SRTF/PRIO.** Equal keys: FIFO order of entering
-  the ready queue, or lower pid? Implemented as FIFO in D-7; B review pending.
-  Owner: A.
 - **Q-4: Generator language.** Implemented in Python 3 using the standard
   library so the runner can invoke it directly with a seed.
-- **Q-8: PRIO details.** Fresh quantum after being preempted by a higher
-  priority? Equal-priority arrival waits for the quantum to end? Implemented
-  in D-8; B review pending. Owner: A.
-- **Q-10: Clock.** A newly installed page has `referenced = true` (set by
-  `mem_install`); the hand moves past the victim. Owner: A.
