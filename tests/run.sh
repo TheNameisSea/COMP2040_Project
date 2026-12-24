@@ -263,6 +263,13 @@ check "Recovery deadlock.txt, max-held: tie, lower pid A (5 cpu ticks)" \
 check "Recovery deadlock.txt: C and the survivor finish" \
       "$dl --recover min-work" "finished=2/3"
 
+# --- experiment 2: Belady's anomaly, hand-computed in docs/checks/exp2.md
+for c in "fifo 3 9" "fifo 4 10" "lru 3 10" "lru 4 8" "clock 3 9" "clock 4 10"; do
+    set -- $c
+    check "Belady string: $1 with $2 frames -> $3 faults" \
+          "$BIN workloads/belady.txt --frames $2 --replace $1" "page_faults=$3"
+done
+
 # --- experiment runner (tools/run_exp.py): the same deadlock.txt values as above
 rx="python3 tools/run_exp.py --workload workloads/deadlock.txt --base=--no-paging --vary sched=rr --vary quantum=2 --vary deadlock-every=5"
 check "Runner: min-work row has deadlocks 1, kills 1, lost 4, delay 3" \

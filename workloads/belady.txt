@@ -1,0 +1,12 @@
+# Belady's anomaly (textbook Sec. 10.4.2): one process, the reference
+# string 1,2,3,4,1,2,5,1,2,3,4,5. Faults, computed by hand in
+# docs/checks/exp2.md:
+#   frames   1   2   3   4   5   6
+#   FIFO    12  12   9  10   5   5   (4 frames fault more than 3)
+#   LRU     12  12  10   8   5   5   (never more with more frames)
+#   Clock   12  12   9  10   5   5   (D-13 bits; also anomalous here)
+#   ./ossim workloads/belady.txt --frames 4 --replace fifo
+
+process P1 arrive=0 pages=6
+    cpu 12 refs=1,2,3,4,1,2,5,1,2,3,4,5
+end

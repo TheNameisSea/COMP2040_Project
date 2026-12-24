@@ -276,7 +276,11 @@ Why: One tool for all three experiments, reproducible from one command
 line per plot. It reads only the existing output, so it cannot change
 simulator behaviour. It is not submitted C code, so the no-library rule
 for the simulator is unaffected.
-Files: tools/run_exp.py, tests/run.sh.
+`--vary-gen NAME=V1,V2` sweeps generator options too (e.g. the number
+of processes). Experiment scripts are `tools/expN.sh`; their CSVs go to
+`results/` (not committed, `*.csv` is ignored) and their plots to
+`docs/figures/` (committed, for the report).
+Files: tools/run_exp.py, tools/exp2.sh, tests/run.sh, docs/figures/.
 
 ## Open questions
 

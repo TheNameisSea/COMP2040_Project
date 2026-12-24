@@ -17,6 +17,10 @@ Examples
       --base="--sched rr --quantum 2 --no-paging" \\
       --vary deadlock-every=1,2,5,10 --vary recover=min-work,max-held
 
+  # Thrashing: more processes in the same 12 frames
+  python3 tools/run_exp.py --gen="--pages 3 --locality 1 --io 0 --disk 0" \\
+      --vary-gen procs=1,2,4,6,8 --base="--frames 12" --plot procs:utilization
+
 A value "-" leaves the option out (recover=-,min-work runs once without
 --recover). Plots show the mean over all workloads and seeds. Write
 --base=ARGS and --gen=ARGS with "=", since ARGS starts with "--".
@@ -73,18 +77,30 @@ def run_ossim(workload, args):
 
 
 def workloads(opts, tmpdir):
-    """Yield (label, seed, path). Generated workloads go to tmpdir."""
+    """Yield (columns, path): the CSV columns that describe the workload
+    and its file. Generated workloads go to tmpdir, one per seed and
+    --vary-gen combination."""
     for path in opts.workload:
-        yield path, "", path
-    if opts.gen is not None:
+        yield {"workload": path, "seed": ""}, path
+    if opts.gen is None:
+        return
+    gen_vary = [parse_vary(v) for v in opts.vary_gen]
+    n = 0
+    for combo in itertools.product(*(values for _, values in gen_vary)):
+        extra = []
+        for (name, _), value in zip(gen_vary, combo):
+            extra += ["--" + name, value]
         for seed in parse_seeds(opts.seeds):
-            path = os.path.join(tmpdir, f"gen_{seed}.txt")
-            cmd = [sys.executable, GEN, "--seed", str(seed)] + shlex.split(opts.gen)
+            n += 1
+            path = os.path.join(tmpdir, f"gen_{n}.txt")
+            cmd = [sys.executable, GEN, "--seed", str(seed)] + shlex.split(opts.gen) + extra
             with open(path, "w") as f:
                 res = subprocess.run(cmd, stdout=f, stderr=subprocess.PIPE, text=True)
             if res.returncode != 0:
                 sys.exit(f"run_exp: generator failed: {shlex.join(cmd)}\n{res.stderr.strip()}")
-            yield "gen " + opts.gen, seed, path
+            cols = {"workload": "gen " + opts.gen, "seed": seed}
+            cols.update((name, value) for (name, _), value in zip(gen_vary, combo))
+            yield cols, path
 
 
 def mean_by(rows, x, y, group):
@@ -129,8 +145,13 @@ def plot(rows, spec, png):
         except ValueError:
             return v
     fig, ax = plt.subplots(figsize=(5, 3.5))
-    for g, pts in lines.items():
-        ax.plot([as_number(p[0]) for p in pts], [p[1] for p in pts], marker="o", label=g)
+    # Own marker, dash and size per line, so lines that coincide (e.g. FIFO
+    # and Clock on the Belady string) both stay visible.
+    styles = [("o", "-"), ("s", "--"), ("^", ":"), ("D", "-."), ("v", "-")]
+    for i, (g, pts) in enumerate(lines.items()):
+        marker, dash = styles[i % len(styles)]
+        ax.plot([as_number(p[0]) for p in pts], [p[1] for p in pts], label=g,
+                marker=marker, linestyle=dash, markersize=9 - 2 * (i % 3), fillstyle="none")
     ax.set_xlabel(x)
     ax.set_ylabel(y + " (mean)")
     if group:
@@ -148,6 +169,8 @@ def options():
     p.add_argument("--gen", metavar="ARGS", help="generate workloads with gen/gen.py ARGS")
     p.add_argument("--seeds", default="1", help="seeds for --gen, e.g. 1-10 or 1,3,7")
     p.add_argument("--base", default="", metavar="ARGS", help="ossim options for every run")
+    p.add_argument("--vary-gen", action="append", default=[], metavar="NAME=V1,V2",
+                   help="gen/gen.py option to sweep, without the leading -- (repeatable)")
     p.add_argument("--vary", action="append", default=[], metavar="NAME=V1,V2",
                    help="ossim option to sweep, without the leading -- (repeatable)")
     p.add_argument("--out", help="CSV file (default: standard output)")
@@ -167,13 +190,13 @@ def main():
     names = [name for name, _ in vary]
     rows = []
     with tempfile.TemporaryDirectory() as tmpdir:
-        for label, seed, path in workloads(opts, tmpdir):
+        for cols, path in workloads(opts, tmpdir):
             for combo in itertools.product(*(values for _, values in vary)):
                 args = shlex.split(opts.base)
                 for name, value in zip(names, combo):
                     if value != "-":
                         args += ["--" + name, value]
-                row = {"workload": label, "seed": seed}
+                row = dict(cols)
                 row.update(zip(names, combo))
                 row.update(run_ossim(path, args))
                 rows.append(row)
