@@ -1,0 +1,48 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ossim Studio</title>
+  <link rel="icon" href="{% static 'mark.svg' %}">
+  <link rel="stylesheet" href="{% static 'studio.css' %}">
+</head>
+<body>
+  {% csrf_token %}{{ boot|json_script:"boot" }}
+  <aside>
+    <div class="brand"><img src="{% static 'mark.svg' %}" alt="">ossim<span>Studio</span></div>
+    <nav></nav>
+    <div class="aside-bottom">
+      <div class="engine"><span class="led{% if not boot.built %} off{% endif %}"></span>{% if boot.built %}Simulator online{% else %}Build required{% endif %}</div>
+      <button data-action="terminal"><i data-lucide="square-terminal"></i>Terminal <kbd>T</kbd></button>
+    </div>
+  </aside>
+  <div id="shell">
+    <header>
+      <button class="icon" data-action="sidebar" title="Toggle navigation"><i data-lucide="panel-left"></i></button>
+      <span class="crumb">Workspace</span><i class="crumb" data-lucide="chevron-right"></i><b id="current"></b>
+      <div class="spacer"></div>
+      <button class="plain" data-action="history" title="Run history"><i data-lucide="history"></i><span>Run history</span></button>
+      <div class="divider"></div>
+      <button class="plain" data-action="present" title="Toggle presentation mode"><i data-lucide="maximize"></i><span>Present</span></button>
+    </header>
+    <main>
+      <div id="title"></div>
+      <div id="controls"></div>
+      <div id="notice" role="alert"></div>
+      <section id="view"></section>
+    </main>
+  </div>
+  <dialog><div id="modal"></div></dialog>
+  <section id="terminal" hidden>
+    <div class="row"><h3><i data-lucide="terminal"></i>Terminal</h3><div class="spacer"></div>
+      <button data-action="copy">Copy</button><button data-action="download-log">Save log</button>
+      <button class="icon" data-action="terminal" title="Close terminal"><i data-lucide="x"></i></button></div>
+    <pre></pre>
+  </section>
+  <div id="toast" role="status" hidden></div>
+  <script src="{% static 'vendor/lucide.js' %}"></script>
+  <script src="{% static 'vendor/echarts.js' %}"></script>
+  <script type="module" src="{% static 'studio.js' %}"></script>
+</body>
+</html>
