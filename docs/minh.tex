@@ -1,0 +1,130 @@
+% Minh's sections for inclusion from docs/ with graphicx and booktabs.
+\section{CPU scheduling, paging and workload generation}
+
+\subsection{Choosing the next process}
+
+The kernel handles arrivals and I/O completions before preemption.
+FCFS takes the oldest ready job. Round robin (RR) rotates the queue
+after a quantum if another job is ready. Consecutive CPU operations
+retain the CPU and the accumulated quantum.
+
+SJF, SRTF and PRIO each keep a queue of pointers to process control
+blocks. A scan of up to 64 jobs selects the smallest key, retaining
+queue order on ties. SJF and SRTF use the remaining length of the current
+burst. SJF runs until blocking or completion. SRTF preempts only for a
+strictly shorter burst. Both use lengths supplied by the workload, so
+the comparison assumes exact knowledge of the next burst.
+
+PRIO preempts for a smaller priority number, uses RR among equals
+and starts a fresh quantum on dispatch. Low priorities can starve.
+MLFQ starts jobs in the top queue and demotes them after a full slice.
+Its three levels use quanta \(q,2q,4q\). Every 20 ticks a boost returns
+all live jobs, including blocked jobs, to the top level.
+
+\subsection{Page replacement}
+
+A page fault uses the lowest free frame or selects a victim across
+processes. The frame stays reserved until the owner retries its reference.
+This prevents two jobs sharing one frame from repeatedly evicting each
+other's newly loaded pages. If every frame is reserved, the process waits.
+
+FIFO compares installation times. LRU records installation and hit
+times and evicts the least recently used eligible frame, breaking ties
+by lower frame index. Clock sets a reference bit on installation and
+on hits. Its circular scan clears set bits, replaces the first eligible
+page with a clear bit and continues from the next frame on the next
+fault. The hand starts at frame zero and stays put on free-frame fills.
+
+\subsection{Generating controlled workloads}
+
+The Python generator uses separate seeded streams for process structure,
+page references, I/O choices and durations, disk requests and cylinders.
+Each process has a fixed window of up to three pages. The locality
+parameter controls how often a draw uses that window. Other draws sample
+the whole address space. Disk cylinders are either uniform over 0--199
+or within five cylinders of the previous generated request.
+
+In the cyclic workload, the first \(N\) jobs acquire their own resource
+at arrival and request the next one in a ring after one CPU burst.
+Simultaneous arrivals guarantee circular wait. A separate seeded draw
+gives one resource two instances and the others one, giving
+\texttt{max-held} a unique victim. The control requests each pair in
+ascending order to prevent circular wait.
+
+\subsection{Checks against hand calculations}
+
+For a scheduling check, jobs A--D arrived at ticks \(0,1,2,3\) with
+bursts \(6,3,1,2\) and priorities \(2,1,1,2\). Paging was off and the
+base quantum was two. Under SRTF, B and D both needed two ticks at
+tick 3. B had joined the queue first, so it ran next. The waits
+\(6,1,0,2\) give a mean of \(2.25\) ticks. All eight predicted means
+in Table~\ref{tab:minh-schedule} matched the simulator.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Hand schedules and mean times in ticks. Each entry gives a job's start tick.}
+\label{tab:minh-schedule}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Policy & Dispatch sequence & Waiting & Response \\
+\midrule
+SJF  & 0 A, 6 C, 7 D, 9 B                 & 4.00 & 4.00 \\
+SRTF & 0 A, 1 B, 2 C, 3 B, 5 D, 7 A       & 2.25 & 0.50 \\
+PRIO & 0 A, 1 B, 3 C, 4 B, 5 A, 7 D, 9 A  & 3.00 & 1.25 \\
+MLFQ & 0 A, 2 B, 4 C, 5 D, 7 A, 11 B      & 4.25 & 1.25 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The 22-reference trace from Lecture~8, slides 30--41, gave 15 FIFO
+faults and 12 LRU faults with three frames. Our independent Clock trace
+used \(2,0,4,2,1\), a two-tick I/O break, then \(0,2,0,1,3,1\).
+The hit on page 0 after I/O set its bit. At the next fault the hand
+cleared that bit and evicted page 4. FIFO, Clock and LRU gave the
+predicted 8, 7 and 6 faults respectively.
+
+We regenerated all three Checkpoint 2 samples byte for byte. In a
+two-job test with seed 5, P1 held two instances and ran for six ticks.
+P2 held one and ran for three. Under FCFS, they blocked at the ends
+of ticks 5 and 8. Checking every five ticks detected both at tick 10.
+As predicted, \texttt{min-work} killed P2 and lost three CPU ticks,
+while \texttt{max-held} killed P1 and lost six. With ordered requests
+both jobs finished by tick 9.
+
+\section{Experiment 1. How does I/O affect scheduling?}
+
+We measured total time in the ready queue and time from arrival to
+first dispatch. Each of 30 seeds generated eight jobs arriving in ticks
+0--20. Each job had five CPU bursts of 2--12 ticks and a priority from
+1 to 5. We varied the probability of a 12-tick I/O delay after each
+burst from 0 to 0.8 in steps of 0.2. Within a seed, increasing the
+probability only added delays. All six schedulers received identical
+inputs at each setting. We disabled paging and explicit disk requests
+and used a base quantum of four ticks. All 900 runs finished all jobs.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth]{figures/exp1_io.png}
+\caption{Mean waiting and response times across 30 paired seeds per I/O probability. Bars show one standard error across seeds.}
+\label{fig:minh-io}
+\end{figure}
+
+As I/O probability rose from 0 to 0.8, FCFS mean response fell
+from 116.07 to 21.27 ticks,
+while mean waiting rose from 116.07 to 163.27. With no I/O, FCFS runs
+each job through all five bursts once it starts. Blocking opens the CPU
+to other jobs earlier, but each returning job can wait again. Mean
+context switches rose from 8.00 to 33.83 per run.
+
+SJF had the lowest mean waiting at probabilities 0 and 0.2. At 0.4
+PRIO took the lead in the sample means. SRTF waiting fell from 147.64
+to 125.52 ticks across the sweep. A short current burst can be followed
+by another CPU operation, so choosing it need not finish the job early.
+
+MLFQ produced the shortest mean response at all five settings,
+consistent with new jobs entering at the highest level. At probability
+0.8 its first dispatch took 6.18 ticks on average, yet its jobs spent
+175.14 ticks ready. PRIO had the lowest mean waiting at that setting
+(115.92 ticks) and the longest mean response (52.55 ticks). These
+rankings describe eight-job batches with fixed delays. They may change
+under sustained arrivals or disk contention.
