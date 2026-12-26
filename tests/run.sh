@@ -270,6 +270,18 @@ for c in "fifo 3 9" "fifo 4 10" "lru 3 10" "lru 4 8" "clock 3 9" "clock 4 10"; d
           "$BIN workloads/belady.txt --frames $2 --replace $1" "page_faults=$3"
 done
 
+# --- experiment 3: detection interval, hand-computed in docs/checks/exp3.md
+ph="$BIN workloads/philosophers.txt --sched rr --quantum 1 --no-paging --max-ticks 300"
+check "Philosophers: all five deadlocked at t=10 (every 5)" "$ph --deadlock-every 5" "DEADLOCK t=10 pids: 1 2 3 4 5"
+check "Philosophers, every 20: delay 11, lost 2 (tie, P1)" \
+      "$ph --deadlock-every 20 --recover max-held" "deadlocks=1 kills=1 lost_work=2 avg_detect_delay=11.00"
+check "deadlock.txt, every 10: delay 8, min-work still loses 4" \
+      "$BIN workloads/deadlock.txt --sched rr --quantum 2 --no-paging --max-ticks 300 --deadlock-every 10 --recover min-work" \
+      "deadlocks=1 kills=1 lost_work=4 avg_detect_delay=8.00"
+check "Textbook, every 7: delay 5, max-held still loses 5" \
+      "$BIN workloads/recover_textbook.txt --sched fcfs --no-paging --deadlock-every 7 --recover max-held" \
+      "deadlocks=1 kills=1 lost_work=5 avg_detect_delay=5.00"
+
 # --- experiment runner (tools/run_exp.py): the same deadlock.txt values as above
 rx="python3 tools/run_exp.py --workload workloads/deadlock.txt --base=--no-paging --vary sched=rr --vary quantum=2 --vary deadlock-every=5"
 check "Runner: min-work row has deadlocks 1, kills 1, lost 4, delay 3" \
