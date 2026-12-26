@@ -42,9 +42,10 @@ frames are always a subset of those in k+1, so it cannot show the anomaly.
 | | F | F | F | F | . | . | F | . | . | F | F | F |
 | mem | 1 | 12 | 123 | 1234 | 2341 | 3412 | 4125 | 4251 | 4512 | 5123 | 1234 | 2345 |
 
-**Clock, 3 frames: 9 faults.** Every page gets its bit set on install and
-no page is hit before the first scan, so each scan clears all bits and
-takes the frame under the hand: the same victims as FIFO.
+**Clock, 3 frames: 9 faults.** On the first fault for page 4, Clock
+clears all three bits and returns to f0 to evict page 1. The next
+fault finds a clear bit at f1 and evicts page 2 immediately. Clock
+chooses the same victims as FIFO on this trace (Lecture 8, slide 44).
 
 | ref | 1 | 2 | 3 | 4 | 1 | 2 | 5 | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -124,20 +125,22 @@ Cells: utilization / fault_rate. Plots in docs/figures/exp2_*.png.
 | 18 | 85.1% / 0.050 | 85.1% / 0.050 | 85.1% / 0.050 |
 | 24 | 85.1% / 0.050 | 85.1% / 0.050 | 85.1% / 0.050 |
 
-Agreement with section 2: when everything fits, fault_rate is exactly
-0.050 for every policy. The knee is at 4 processes (12 pages) and at 18
-frames (6 × 3 pages), as predicted.
+With 12 frames, all pages fit for up to 4 processes. With 6 processes,
+all 18 pages fit at 18 frames. Each policy then has a fault rate of
+0.050. Below these capacity limits, the drop in utilization depends on
+the policy (Lecture 8, slides 52–56).
 
 Observations for the discussion:
 - Just below the knee LRU loses little (81% at 15 frames), Clock more,
   FIFO collapses (38%). FIFO evicts by load time, so it throws out pages
   that are still in use; LRU keeps the recently used ones.
-- Well below the knee (≤ 9 frames, ≥ 8 processes) all three are the
-  same: every process loses its pages while it waits, whatever the
-  policy. That is thrashing: the CPU idles on page-ins.
+- With 6 processes and 9 frames, all three policies show signs of
+  thrashing. Roughly 64% of references fault and useful CPU utilization
+  falls to 21% as processes wait for repeated page-ins.
 - Utilization is ~85%, not 100%, even when everything fits: the first
   loads wait for the disk. With 1 process nothing else can run then.
-- fault_rate levels off near 0.65, not 1.0. To explain in the report:
-  after its page-ins a process makes the rest of its quantum's references
-  as hits, and D-16 keeps a newly loaded page until its owner uses it,
-  so each page-in gives at least one useful reference.
+- The generator samples each process's three pages uniformly. A reference
+  repeats the previous page with probability 1/3. With 6 processes and
+  3 frames across seeds 1–5, 604 of 1,800 references were consecutive
+  repeats within a process. Each policy served 592 of those repeats
+  without a new fault, helping explain the fault rate near 0.65.
