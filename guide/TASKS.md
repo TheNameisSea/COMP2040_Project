@@ -76,7 +76,7 @@ Critical path: theme code → experiment runner → experiments 2 and 3.
 | 3.2 | Theme 8: `--recover min-work\|max-held`, kill victims until no deadlock (a run without it behaves as before) | B | A | Implemented, `theme/deadlock-recovery`, A review pending |
 | 3.3 | Theme: hand-computed check, textbook Sec. 8.6.2 example, in `tests/run.sh` | B | A | docs/checks/recover.md, A review pending |
 | 3.4 | Experiment 1 (core): waiting and response time of the six schedulers vs amount of I/O | A | B | |
-| 3.5 | Experiment 2 (core): thrashing as frames go down for FIFO, LRU, Clock; Belady for FIFO but not LRU | B | A | |
+| 3.5 | Experiment 2 (core): thrashing as frames go down for FIFO, LRU, Clock; Belady for FIFO but not LRU | B | A |`tools/exp2.sh`, docs/checks/exp2.md, plots in docs/figures; discussion for the report pending |
 | 3.6 | Experiment 3 (theme): detection interval vs unnoticed time and lost work; A adds resource ops to the generator | B (+A) | A | |
 | 3.7 | Report, 8–10 pages: design, checks against hand-computed cases, the 3 experiments | A+B | | |
 | 3.8 | 10-minute presentation with a demo (theme included), questions to each member | A+B | | |
