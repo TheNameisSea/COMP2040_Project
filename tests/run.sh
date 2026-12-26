@@ -237,7 +237,7 @@ for d in sstf scan clook; do
           "$BIN workloads/mixed.txt --sched rr --quantum 3 --frames 6 --disk $d" "finished=4/4"
 done
 
-check "Generator: 100 seeds x 4 finishes, samples, repeatability, locality, disk and limits" \
+check "Generator: 100 seeds, samples, locality, I/O, disk, resource recovery and limits" \
       "python3 tests/generator.py" "generator checks passed"
 
 # --- theme 8: deadlock recovery (D-12), hand-computed in docs/checks/recover.md
