@@ -20,8 +20,10 @@ residues f mod k are all equally likely, so
 
 **Lost work does not depend on k.** A deadlocked process is waiting, so
 its cpu_time is frozen from f on; the victim and its cpu_time are the
-same whenever the check comes. A later check only makes the stuck
-processes wait longer (their turnaround grows by the extra delay).
+same whenever the check comes. This assumes the set of deadlocked
+processes does not change before the check, as in all workloads here. A
+later check makes the stuck processes wait longer; whether turnaround
+grows depends on what else can use the CPU (sections 4 and 5).
 
 ## 1. workloads/philosophers.txt (RR q = 1)
 
@@ -112,7 +114,49 @@ Observations for the discussion:
   cost of a small k (about ticks / k checks, each O(processes ×
   resources)) does not show up in the metrics. In a real OS this is the
   other side of the trade-off.
-- Next, with resource ops in gen/gen.py (A): random workloads where
-  victims differ, so the policies can be compared on lost work and kills
-  per deadlock, and where more processes can pile onto a deadlock while
-  it goes unnoticed.
+- All five philosophers are stuck, so the CPU idles for the whole delay.
+  Section 5 shows what changes when other processes are ready.
+
+## 5. Random workloads (`gen/gen.py`, D-19)
+
+`--procs 8 --resources 5 --arrive-max 0 --bursts 2 2 --burst 2 12 --io 0
+--disk 0`, RR q = 4, seeds 1-60. P1..P5 form a resource ring, P6..P8 run
+in the background. One resource has 2 instances, the others 1.
+
+**Prediction from the workload file.** Each ring process holds its own
+resource, runs its first burst and blocks on the next one, so at the
+deadlock its cpu_time is its first burst. For every k:
+- min-work loses the shortest first burst of P1..P5,
+- max-held loses the first burst of the process holding 2 instances,
+- there is 1 kill, and 7 of 8 processes finish.
+
+The delay is again ceil(f/k)*k - f, with f read from a report-only run
+with `--deadlock-every 1`. With `--resource-pattern ordered` there is no
+circular wait, so there should be no deadlock and no kill.
+
+**Result.** All 960 cycle runs (60 seeds, 8 intervals, 2 policies) match
+these values run by run. All 960 ordered runs finish 8/8 with 0 kills.
+Means over the 60 seeds (`exp3_lost_work.png`):
+
+| k | 1 | 2 | 3 | 5 | 10 | 15 | 20 | 30 |
+|---|---|---|---|---|---|---|---|---|
+| avg_detect_delay, both | 0.00 | 0.58 | 0.93 | 2.07 | 4.65 | 6.73 | 7.98 | 11.98 |
+| (k - 1) / 2 | 0 | 0.5 | 1 | 2 | 4.5 | 7 | 9.5 | 14.5 |
+| lost_work, min-work | 2.75 | 2.75 | 2.75 | 2.75 | 2.75 | 2.75 | 2.75 | 2.75 |
+| lost_work, max-held | 6.68 | 6.68 | 6.68 | 6.68 | 6.68 | 6.68 | 6.68 | 6.68 |
+| cpu_idle, both | 0.00 | 0.00 | 0.00 | 0.02 | 0.10 | 0.43 | 1.12 | 3.07 |
+| avg_turnaround, min-work | 83.85 | 83.85 | 83.85 | 83.86 | 83.67 | 83.77 | 84.11 | 85.07 |
+| avg_turnaround, max-held | 83.92 | 83.92 | 83.92 | 83.93 | 83.77 | 83.90 | 84.24 | 85.22 |
+
+Observations for the discussion:
+- min-work loses 2.75 ticks per deadlock, max-held 6.68. One kill breaks
+  a single ring under either policy, so the extra instances max-held
+  frees save no kills here.
+- For k = 20 and 30 the mean delay is below (k - 1) / 2. That formula
+  needs f spread evenly over multiples of k, but here f only ranges over
+  28..65.
+- The delay costs little while P6..P8 have work: from k = 1 to 30 it
+  grows by 12 ticks but turnaround by only about 1.2. The CPU idles only
+  if the background work ends before the check. The philosophers, with
+  no background work, pay the full delay.
+- Limits: one ring, one deadlock per run, all arrivals at 0.
