@@ -39,11 +39,20 @@ $run $ws --base="--sched rr --quantum 1 --no-paging --max-ticks 400" \
 #    3 in the background, 60 seeds. The victims differ, so do the policies.
 #    The ordered control requests the same pairs without a circular wait.
 ring="--procs 8 --resources 5 --arrive-max 0 --bursts 2 2 --burst 2 12 --io 0 --disk 0"
+# The runner prints means when matplotlib is unavailable. Only publish
+# a cycle plot produced by this run, even if an older cycle.png exists.
+cycle_plot=$(mktemp "$out/cycle.XXXXXX.png")
+trap 'rm -f "$cycle_plot"' EXIT
 for pat in cycle ordered; do
+    plot="$out/$pat.png"
+    if [ "$pat" = cycle ]; then plot="$cycle_plot"; fi
     $run --gen="$ring --resource-pattern $pat" --seeds 1-60 \
          --base="--sched rr --quantum 4 --no-paging --max-ticks 2000" \
          --vary deadlock-every=1,2,3,5,10,15,20,30 $pol \
          --out "$out/$pat.csv" --plot deadlock-every:lost_work:recover \
-         --png "$out/$pat.png"
+         --png "$plot"
 done
-cp "$out/cycle.png" "$fig/exp3_lost_work.png"
+if [ -s "$cycle_plot" ]; then
+    cp "$cycle_plot" "$out/cycle.png"
+    cp "$cycle_plot" "$fig/exp3_lost_work.png"
+fi
