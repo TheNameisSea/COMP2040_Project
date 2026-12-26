@@ -237,7 +237,7 @@ for d in sstf scan clook; do
           "$BIN workloads/mixed.txt --sched rr --quantum 3 --frames 6 --disk $d" "finished=4/4"
 done
 
-check "Generator: 100 seeds x 4 finishes, samples, repeatability, locality, disk and limits" \
+check "Generator: 100 seeds, samples, locality, I/O, disk, resource recovery and limits" \
       "python3 tests/generator.py" "generator checks passed"
 
 # --- theme 8: deadlock recovery (D-12), hand-computed in docs/checks/recover.md
@@ -288,6 +288,12 @@ check "Runner: min-work row has deadlocks 1, kills 1, lost 4, delay 3" \
       "$rx --vary recover=min-work" "1,1,4,3.00"
 check "Runner: max-held row has deadlocks 1, kills 1, lost 5, delay 3" \
       "$rx --vary recover=max-held" "1,1,5,3.00"
+
+disk_grid="python3 tools/run_exp.py --gen=--procs=1 --base=--no-paging --vary-gen disk=0,1 --vary disk=fcfs,sstf"
+check "Runner: separate generator disk probability and disk scheduler columns" \
+      "$disk_grid" "workload,seed,gen_disk,disk"
+check "Runner: preserve disk probability 1 with SSTF" \
+      "$disk_grid" "gen --procs=1,1,1,sstf"
 
 echo "---"
 echo "$pass passed, $skip skipped (not implemented yet), $([ $fail = 0 ] && echo 0 || echo some) failed"

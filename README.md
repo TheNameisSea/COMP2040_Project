@@ -56,3 +56,28 @@ python3 gen/gen.py --seed 7 --procs 1 --bursts 1 1 --burst 5 5 --io 1 --disk 1 >
 python3 gen/gen.py --seed 17 --disk 1 --disk-pattern local > workloads/gen/local.txt
 python3 gen/gen.py --seed 17 --disk 1 --disk-pattern random > workloads/gen/random.txt
 ```
+
+### Shared resources for Theme 8
+
+`--resources N` makes the first N processes share N resources (2 to 32,
+at most the process count). Other processes run in the background. The
+default of zero disables resource operations. Use `--resource-pattern cycle`
+for circular requests or `ordered` for the same pairs in ascending order.
+With all arrivals at zero, the cycle forms when the last participant
+requests its second resource. Staggered arrivals can let a process finish
+before the cycle forms.
+
+```sh
+python3 gen/gen.py --seed 5 --procs 6 --resources 4 --resource-pattern cycle \
+  --arrive-max 0 --bursts 2 2 --burst 2 12 --io 0 --disk 0 > /tmp/resources.txt
+./ossim /tmp/resources.txt --no-paging --sched rr --quantum 4 --deadlock-every 5 --recover min-work
+```
+
+### Experiment 1
+
+After `make`, run `sh tools/exp1.sh` from the project root. The script
+writes `results/exp1/io.csv` and checks the 900 runs. With Matplotlib it
+also draws `docs/figures/exp1_io.png`. If Matplotlib is installed in
+Windows Python, use `PLOT_PYTHON=python.exe sh tools/exp1.sh` in WSL.
+To redraw from the CSV alone, run `python3 tools/plot_exp1.py`.
+See [the checks and results](docs/checks/exp1.md).

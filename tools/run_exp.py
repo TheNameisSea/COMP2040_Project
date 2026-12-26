@@ -21,6 +21,8 @@ Examples
   python3 tools/run_exp.py --gen="--pages 3 --locality 1 --io 0 --disk 0" \\
       --vary-gen procs=1,2,4,6,8 --base="--frames 12" --plot procs:utilization
 
+When --vary-gen and --vary share a name, use gen_NAME for the generator
+column in CSV and plots (e.g. gen_disk for probability, disk for policy).
 A value "-" leaves the option out (recover=-,min-work runs once without
 --recover). Plots show the mean over all workloads and seeds. Write
 --base=ARGS and --gen=ARGS with "=", since ARGS starts with "--".
@@ -76,7 +78,7 @@ def run_ossim(workload, args):
     return summary
 
 
-def workloads(opts, tmpdir):
+def workloads(opts, tmpdir, simulator_names):
     """Yield (columns, path): the CSV columns that describe the workload
     and its file. Generated workloads go to tmpdir, one per seed and
     --vary-gen combination."""
@@ -85,6 +87,10 @@ def workloads(opts, tmpdir):
     if opts.gen is None:
         return
     gen_vary = [parse_vary(v) for v in opts.vary_gen]
+    gen_columns = [
+        f"gen_{name}" if name in simulator_names else name
+        for name, _ in gen_vary
+    ]
     n = 0
     for combo in itertools.product(*(values for _, values in gen_vary)):
         extra = []
@@ -99,7 +105,7 @@ def workloads(opts, tmpdir):
             if res.returncode != 0:
                 sys.exit(f"run_exp: generator failed: {shlex.join(cmd)}\n{res.stderr.strip()}")
             cols = {"workload": "gen " + opts.gen, "seed": seed}
-            cols.update((name, value) for (name, _), value in zip(gen_vary, combo))
+            cols.update(zip(gen_columns, combo))
             yield cols, path
 
 
@@ -190,7 +196,7 @@ def main():
     names = [name for name, _ in vary]
     rows = []
     with tempfile.TemporaryDirectory() as tmpdir:
-        for cols, path in workloads(opts, tmpdir):
+        for cols, path in workloads(opts, tmpdir, names):
             for combo in itertools.product(*(values for _, values in vary)):
                 args = shlex.split(opts.base)
                 for name, value in zip(names, combo):

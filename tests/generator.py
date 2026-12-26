@@ -11,9 +11,9 @@ def generate(*args):
     return subprocess.check_output([sys.executable, "gen/gen.py", *args])
 
 
-def simulate(path, workload, *args):
+def simulate(path, workload, *args, sched="rr"):
     path.write_bytes(workload)
-    return subprocess.check_output(["./ossim", str(path), "--sched", "rr", *args], text=True)
+    return subprocess.check_output(["./ossim", str(path), "--sched", sched, *args], text=True)
 
 
 with tempfile.TemporaryDirectory() as directory:
@@ -70,14 +70,48 @@ with tempfile.TemporaryDirectory() as directory:
     assert 1 <= faults[1] <= 3 and faults[0] > faults[1], faults
     print(f"Locality 0 and 1: {faults[0]} and {faults[1]} faults")
 
+    # Hand traces in docs/checks/exp1.md. FCFS keeps consecutive CPU bursts.
+    jobs = ("--seed", "5", "--procs", "2", "--arrive-max", "0", "--disk", "0")
+    short = (*jobs, "--bursts", "2", "2", "--burst", "2", "2", "--io-len", "3", "3")
+    for probability, expected in (("0", "2.00"), ("0.8", "1.00")):
+        output = simulate(path, generate(*short, "--io", probability),
+                          "--no-paging", sched="fcfs")
+        assert f"avg_waiting={expected} avg_response={expected}" in output, output
+
+    # The resource stream must leave the original process descriptions intact.
+    base = (*jobs, "--bursts", "1", "1", "--burst", "1", "6", "--io", "0")
+    cycle = generate(*base, "--resources", "2")
+    assert cycle == generate(*base, "--resources", "2", "--resource-pattern", "cycle")
+    assert generate(*base).splitlines() == [
+        line for line in cycle.splitlines()
+        if not line.strip().startswith((b"resource ", b"acquire ", b"release "))
+    ]
+    detect = ("--no-paging", "--deadlock-every", "5", "--max-ticks", "30")
+    for policy, victim, lost in (("min-work", 2, 3), ("max-held", 1, 6)):
+        output = simulate(path, cycle, *detect, "--recover", policy, sched="fcfs")
+        assert "DEADLOCK t=10 pids: 1 2" in output, output
+        assert f"RECOVER t=10 kill P{victim}" in output, output
+        assert f"deadlocks=1 kills=1 lost_work={lost} avg_detect_delay=2.00" in output, output
+        assert "finished=1/2 aborted=1" in output, output
+    ordered = generate(*base, "--resources", "2", "--resource-pattern", "ordered")
+    output = simulate(path, ordered, *detect, sched="fcfs")
+    assert "DEADLOCK" not in output and "finished=2/2" in output, output
+
     # Exercise each loader limit while keeping the simulations short.
     maximum = ("--pages", "1024", "--io", "0", "--disk", "0")
     many = generate(*maximum, "--procs", "64", "--bursts", "128", "128", "--burst", "1", "1")
     assert "finished=64/64" in simulate(path, many, "--no-paging")
+    full = generate(*maximum, "--procs", "64", "--resources", "32",
+                    "--bursts", "124", "124", "--burst", "1", "1", "--arrive-max", "0")
+    output = simulate(path, full, "--no-paging", "--deadlock-every", "2", "--recover", "min-work")
+    assert "finished=63/64 aborted=1" in output, output
     long_burst = generate(*maximum, "--procs", "1", "--bursts", "1", "1", "--burst", "512", "512")
     assert "finished=1/1" in simulate(path, long_burst)
 
 for args in [("--procs", "65"), ("--pages", "1025"), ("--burst", "1", "513"),
+             ("--resources", "1"), ("--resources", "5", "--procs", "4"),
+             ("--resources", "33", "--procs", "64"), ("--resource-pattern", "ordered"),
+             ("--resources", "2", "--bursts", "125", "125", "--io", "0", "--disk", "0"),
              ("--bursts", "64", "64", "--io", "1", "--disk", "1")]:
     result = subprocess.run([sys.executable, "gen/gen.py", *args], capture_output=True)
     assert result.returncode and not result.stdout and b"error:" in result.stderr, args

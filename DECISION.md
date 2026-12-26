@@ -277,10 +277,35 @@ line per plot. It reads only the existing output, so it cannot change
 simulator behaviour. It is not submitted C code, so the no-library rule
 for the simulator is unaffected.
 `--vary-gen NAME=V1,V2` sweeps generator options too (e.g. the number
-of processes). Experiment scripts are `tools/expN.sh`; their CSVs go to
+of processes). When both sweeps use the same name, CSVs and plots use
+`gen_NAME` for the generator value. This keeps `gen_disk` (request
+probability) distinct from `disk` (scheduling policy).
+Git checks out `tools/*.sh` with LF endings so WSL can run the scripts
+from a Windows checkout, following D-9.
+Experiment scripts are `tools/expN.sh`; their CSVs go to
 `results/` (not committed, in .gitignore) and their plots to
 `docs/figures/` (committed, for the report).
 Files: tools/run_exp.py, tools/exp2.sh, tools/exp3.sh, tests/run.sh, docs/figures/.
+
+## D-19: Controlled resource contention for Theme 8
+Date: 2026-12-26 · Status: implemented locally, review pending
+
+The first N jobs hold one resource each before requesting the next one
+in a ring. Each request takes all instances of its resource. An independent
+seeded draw gives one resource two instances so that max-held has a unique
+choice. The ordered control sorts each pair by resource number to prevent
+circular wait (Lecture 6, slide 21). See docs/checks/exp1.md for a trace.
+Both patterns add four operations per participant. The generator checks
+the worst case against MAX_OPS before printing.
+
+## D-20: Controlled I/O sweep for Experiment 1
+Date: 2026-12-26 · Status: implemented locally, review pending
+
+Use the runner from D-18 with the same 30 seeds at each I/O probability.
+Keep each delay at 12 ticks and disable disk requests and paging so
+only the occurrence of I/O varies within a seed. Use the same CSV for
+both panels, with one standard error across seeds (Lecture 4, slides
+50 and 53 cover controlled comparisons and seeded simulation).
 
 ## Open questions
 

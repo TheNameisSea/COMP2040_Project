@@ -23,10 +23,18 @@ def options():
     parser.add_argument("--disk", type=float, default=0.2, help="disk probability after each burst")
     parser.add_argument("--disk-pattern", choices=("random", "local"), default="random",
                         help="uniform cylinders 0..199, or within 5 of the previous request")
+    parser.add_argument("--resources", type=int, default=0, metavar="N",
+                        help="first N processes share N resources (0 disables, otherwise 2..32)")
+    parser.add_argument("--resource-pattern", choices=("cycle", "ordered"),
+                        help="request the next resource cyclically (default) or in ascending order")
     args = parser.parse_args()
 
     if not 1 <= args.procs <= 64:
         parser.error("--procs must be in 1..64")
+    if args.resources != 0 and not 2 <= args.resources <= min(args.procs, 32):
+        parser.error("--resources must be 0 or 2..32 and cannot exceed --procs")
+    if args.resource_pattern and not args.resources:
+        parser.error("--resource-pattern requires --resources")
     if not 1 <= args.pages <= 1024:
         parser.error("--pages must be in 1..1024")
     if not 0 <= args.arrive_max <= 1_000_000_000:
@@ -39,10 +47,32 @@ def options():
     for name in ("io", "disk", "locality"):
         if not 0 <= getattr(args, name) <= 1:
             parser.error(f"--{name} must be in 0..1")
-    # Each CPU burst can independently add an I/O and a disk operation.
-    if args.bursts[1] * (1 + (args.io > 0) + (args.disk > 0)) > 128:
-        parser.error("these --bursts, --io and --disk settings can exceed 128 ops per process")
+    max_ops = args.bursts[1] * (1 + (args.io > 0) + (args.disk > 0))
+    if args.resources:
+        max_ops += 4  # Two acquisitions and their matching releases.
+    if max_ops > 128:
+        parser.error("these settings can exceed 128 ops per process")
     return args
+
+
+def resource_claims(args):
+    """Declare the resources and pair each participant with its two requests."""
+    if not args.resources:
+        return {}
+    # One holder owns two instances so max-held has a unique choice in a cycle.
+    heavy = random.Random(f"{args.seed}:resources").randint(1, args.resources)
+    claims = {}
+    for pid in range(1, args.resources + 1):
+        claims[pid] = f"R{pid} {2 if pid == heavy else 1}"
+        print(f"resource {claims[pid]}")
+
+    pairs = {}
+    for pid in claims:
+        first, second = pid, pid % args.resources + 1
+        if args.resource_pattern == "ordered" and first > second:
+            first, second = second, first
+        pairs[pid] = claims[first], claims[second]
+    return pairs
 
 
 def main():
@@ -57,12 +87,18 @@ def main():
     cylinder = disk.randrange(200)
     window = min(3, args.pages)
 
+    claims = resource_claims(args)
+
     for pid in range(1, args.procs + 1):
         arrival = structure.randint(0, args.arrive_max)
         priority = structure.randint(1, 5)
         print(f"process P{pid} arrive={arrival} prio={priority} pages={args.pages}")
+        pair = claims.get(pid)
+        if pair:
+            print(f"    acquire {pair[0]}")
         start = pages.randrange(args.pages - window + 1)
-        for _ in range(structure.randint(*args.bursts)):
+        bursts = structure.randint(*args.bursts)
+        for burst in range(bursts):
             length = structure.randint(*args.burst)
             refs = []
             for _ in range(length):
@@ -72,6 +108,11 @@ def main():
                     page = pages.randrange(args.pages)
                 refs.append(str(page))
             print(f"    cpu {length} refs={','.join(refs)}")
+            if pair and burst == 0:
+                print(f"    acquire {pair[1]}")
+            if pair and burst == bursts - 1:
+                print(f"    release {pair[1]}")
+                print(f"    release {pair[0]}")
             if io_choices.random() < args.io:
                 print(f"    io {io_lengths.randint(*args.io_len)}")
             if disk_choices.random() < args.disk:
