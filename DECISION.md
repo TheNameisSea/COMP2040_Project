@@ -283,9 +283,9 @@ probability) distinct from `disk` (scheduling policy).
 Git checks out `tools/*.sh` with LF endings so WSL can run the scripts
 from a Windows checkout, following D-9.
 Experiment scripts are `tools/expN.sh`; their CSVs go to
-`results/` (not committed, `*.csv` is ignored) and their plots to
+`results/` (not committed, in .gitignore) and their plots to
 `docs/figures/` (committed, for the report).
-Files: tools/run_exp.py, tools/exp2.sh, tests/run.sh, docs/figures/.
+Files: tools/run_exp.py, tools/exp2.sh, tools/exp3.sh, tests/run.sh, docs/figures/.
 
 ## D-19: Controlled resource contention for Theme 8
 Date: 2026-12-26 · Status: implemented locally, review pending
