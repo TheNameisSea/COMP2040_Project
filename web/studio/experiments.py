@@ -1,11 +1,19 @@
 """One seed per request so the browser can show progress and stop a sweep."""
 import csv
 import io
+from pathlib import Path
+import tempfile
 
 from .engine import ROOT, command, number
 
 WS = "--pages 3 --locality 1 --io 0 --disk 0 --burst 60 60 --bursts 1 1 --arrive-max 0"
 LAB = {
+    "quantum": ["--gen=--procs 6 --arrive-max 4 --burst 6 14 --bursts 3 3 --pages 6 --io 0 --disk 0",
+                "--base=--frames 12 --replace lru", "--vary", "quantum=1,2,4,6,8,12,16",
+                "--vary", "sched=rr,mlfq"],
+    "locality": ["--gen=--procs 8 --arrive-max 5 --burst 2 5 --bursts 6 6 --pages 4 --io 0 --disk 1",
+                 "--base=--sched rr --quantum 4 --frames 24 --head 100 --direction up",
+                 "--vary-gen", "disk-pattern=random,local", "--vary", "disk=fcfs,sstf,scan,clook"],
     "io": ["--gen=--procs 8 --arrive-max 20 --burst 2 12 --bursts 5 5 --io-len 12 12 --disk 0",
            "--base=--no-paging --quantum 4", "--vary-gen", "io=0,0.2,0.4,0.6,0.8",
            "--vary", "sched=fcfs,rr,sjf,srtf,prio,mlfq"],
@@ -17,14 +25,37 @@ LAB = {
 }
 for key in ("belady", "procs", "frames"):
     LAB[key].extend(["--vary", "replace=fifo,lru,clock"])
+RECOVERY = ["--vary", "recover=min-work,max-held"]
+INTERVALS = ["--vary", "deadlock-every=1,2,3,5,10,15,20,30"]
+FIXED = {"deadlock": "--sched rr --quantum 2", "recover_textbook": "--sched fcfs",
+         "philosophers": "--sched rr --quantum 1"}
+for name, settings in FIXED.items():
+    LAB[name] = [
+        "--workload", f"workloads/{name}.txt", f"--base={settings} --no-paging --max-ticks 300",
+        "--vary", "deadlock-every=1,2,3,4,5,7,10,20", *RECOVERY,
+    ]
+LAB["shifted"] = ["--base=--sched rr --quantum 1 --no-paging --max-ticks 400", *INTERVALS, *RECOVERY]
 for pattern in ("cycle", "ordered"):
     LAB[pattern] = [
-        "--gen=--procs 6 --resources 4 --arrive-max 0 --bursts 2 2 --disk 0 --io 0 --resource-pattern " + pattern,
-        "--base=--no-paging --sched rr --quantum 2 --max-ticks 1000",
-        "--vary", "deadlock-every=1,2,5,10,20,50", "--vary", "recover=min-work,max-held",
+        "--gen=--procs 8 --resources 5 --arrive-max 0 --bursts 2 2 --burst 2 12 --io 0 --disk 0 "
+        "--resource-pattern " + pattern,
+        "--base=--sched rr --quantum 4 --no-paging --max-ticks 2000", *INTERVALS, *RECOVERY,
     ]
 SAVED = {key: ROOT / "results" / ("exp1" if key == "io" else "exp2") / (key + ".csv")
          for key in ("io", "belady", "procs", "frames")}
+for key in (*FIXED, "shifted", "cycle", "ordered"):
+    SAVED[key] = ROOT / "results/exp3" / (key + ".csv")
+
+
+def shifted_run(index):
+    # Match tools/exp3.sh without modifying the shared workload library.
+    shift = number(index, 1, 60, "Copy") - 1
+    source = (ROOT / "workloads/philosophers.txt").read_text(encoding="utf8")
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / f"phil_{shift}.txt"
+        path.write_text(source.replace("arrive=0", f"arrive={shift}"), encoding="utf8")
+        return command(["python3", "tools/run_exp.py", "--workload", str(path), *LAB["shifted"]],
+                       timeout=60)
 
 
 def experiment(data):
@@ -35,8 +66,15 @@ def experiment(data):
         if key not in SAVED or not SAVED[key].is_file():
             raise ValueError("No existing CSV found. Start a new sweep.")
         result = dict(command=f"cat {SAVED[key].relative_to(ROOT)}", output=SAVED[key].read_text())
+    elif key == "shifted":
+        result = shifted_run(data.get("seed"))
     else:
         seed = number(data.get("seed"), 1, 999999, "Seed")
         result = command(["python3", "tools/run_exp.py", "--seeds", str(seed), *LAB[key]], timeout=60)
     result["rows"] = list(csv.DictReader(io.StringIO(result["output"])))
+    if key == "shifted":
+        for row in result["rows"]:
+            name = Path(row["workload"]).name
+            row["workload"] = name
+            row["shift"] = int(Path(name).stem.removeprefix("phil_"))
     return result

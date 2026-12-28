@@ -1,14 +1,14 @@
 export const $ = (selector) => document.querySelector(selector)
 export const boot = JSON.parse($('#boot').textContent)
 export const colors = [
-  '#52e1bf',
-  '#a78aff',
-  '#62afff',
-  '#ffbb65',
-  '#fa8398',
-  '#53d6ef',
-  '#dc89ed',
-  '#a5d779',
+  '#285ac1',
+  '#087666',
+  '#ad5218',
+  '#724ab1',
+  '#b23656',
+  '#156b8b',
+  '#83442c',
+  '#556918',
 ]
 export const color = (id) => colors[(+id - 1) % colors.length] || '#9aa8bb'
 export const esc = (value) =>
@@ -98,7 +98,7 @@ export function plot(opts) {
     {
       animation: false,
       color: colors,
-      textStyle: { fontFamily: 'Inter', color: '#adbacb' },
+      textStyle: { fontFamily: 'Inter', color: '#3b5069' },
       grid: { left: 60, right: 32, top: 40, bottom: 55 },
       tooltip: { trigger: 'axis', renderMode: 'richText' },
       ...opts,
@@ -108,13 +108,13 @@ export function plot(opts) {
 }
 export function savePlot() {
   if (chart)
-    download('ossim-chart.png', { url: chart.getDataURL({ pixelRatio: 2, backgroundColor: '#151c26' }) })
+    download('ossim-chart.png', { url: chart.getDataURL({ pixelRatio: 2, backgroundColor: '#ffffff' }) })
 }
 window.addEventListener('resize', () => chart?.resize())
 export const axis = {
-  axisLine: { lineStyle: { color: '#394552' } },
-  splitLine: { lineStyle: { color: '#273240' } },
-  axisLabel: { color: '#9caabd' },
+  axisLine: { lineStyle: { color: '#9eabbc' } },
+  splitLine: { lineStyle: { color: '#e3e9f2' } },
+  axisLabel: { color: '#475973' },
   nameLocation: 'middle',
   nameGap: 32,
 }

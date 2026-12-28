@@ -18,7 +18,16 @@ import {
   terminal,
   savePlot,
 } from './ui.js'
-import { showSimulation, stop, playback, jump, currentTick } from './simulation.js'
+import {
+  showSimulation,
+  stop,
+  playback,
+  jump,
+  jumpToStep,
+  jumpToEvent,
+  currentTick,
+  currentPosition,
+} from './simulation.js'
 import { toolsPage, toolAction, leaveTools, getSource, setSource } from './tools.js'
 
 const modules = {
@@ -33,8 +42,15 @@ const modules = {
     'replace',
   ],
   disk: ['Disk Scheduling', 'hard-drive', 'disk_textbook.txt', { head: 53, sched: 'fcfs' }, 'disk'],
+  detection: [
+    'Deadlock Detection',
+    'network',
+    'recover_textbook.txt',
+    { sched: 'fcfs', 'deadlock-every': 5, recover: 'min-work', 'max-ticks': 60 },
+    'recover',
+  ],
   deadlock: [
-    'Deadlocks',
+    'Deadlock Recovery',
     'git-fork',
     'deadlock.txt',
     { quantum: 2, 'deadlock-every': 5, recover: 'min-work', 'max-ticks': 60 },
@@ -49,6 +65,7 @@ const fields = {
   sync: ['workload', 'sched', 'quantum', 'paging'],
   memory: ['workload', 'replace', 'frames', 'paging'],
   disk: ['workload', 'disk', 'head', 'direction'],
+  detection: ['workload', 'deadlock-every', 'recover', 'quantum'],
   deadlock: ['workload', 'deadlock-every', 'recover', 'quantum'],
 }
 const labels = {
@@ -82,9 +99,9 @@ const names = {
   scan: 'SCAN',
   sstf: 'SSTF',
   clook: 'C-LOOK',
-  off: 'Off',
-  'min-work': 'Min. work',
-  'max-held': 'Max. held',
+  off: 'Report only',
+  'min-work': 'Min-work',
+  'max-held': 'Max-held',
   up: 'Up',
   down: 'Down',
   custom: 'Editor text',
@@ -136,6 +153,27 @@ document.addEventListener('change', (e) => {
     return
   }
   update(e.target)
+  if (mode === 'cpu' && key === 'workload' && workload === 'mlfq_check.txt') {
+    Object.assign(cfg, { sched: 'mlfq', quantum: 2, paging: false })
+    controls()
+    $('#notice').textContent = 'MLFQ demo selected · quantum 2, paging off. Run to refresh.'
+    return
+  }
+  if (['deadlock', 'detection'].includes(mode) && key === 'workload') {
+    const preset = {
+      'deadlock.txt': ['rr', 2],
+      'philosophers.txt': ['rr', 1],
+      'recover_textbook.txt': ['fcfs', 1],
+    }[workload]
+    if (preset) {
+      const [sched, quantum] = preset
+      Object.assign(cfg, { sched, quantum, paging: false })
+      controls()
+      $('#notice').textContent =
+        `Demo settings applied · ${names[sched]}${sched === 'rr' ? ' q=' + quantum : ''}, paging off. Run to refresh.`
+      return
+    }
+  }
   dirty()
 })
 function update(input) {
@@ -164,7 +202,7 @@ async function run(save = true, at) {
     terminal(output)
     showSimulation(mode, result, at)
     if (JSON.stringify(data) !== JSON.stringify(payload())) dirty()
-    else if (save) toast('Ready at tick 0 · Press Play to begin')
+    else if (save && ['cpu', 'sync'].includes(mode)) toast('Ready at tick 0 · Press Play to begin')
   } finally {
     button.disabled = false
   }
@@ -184,16 +222,33 @@ function historyRows(rows) {
       )
     : '<p>Run a simulation to save it here. Automatic previews are excluded.</p>'
 }
+const examples = [
+  ['cpu', 'Arrivals and preemption'],
+  ['cpu', 'MLFQ demotions and boosts', 'mlfq_check.txt', { sched: 'mlfq', quantum: 2 }],
+  ['sync', 'Producer and consumer'],
+  ['memory', 'Clock replacement'],
+  ['memory', 'Two processes sharing one frame', 'paging.txt', { frames: 1 }],
+  ['disk', 'Disk head movement'],
+  ['disk', 'Requests arriving during a seek', 'disk_arrivals.txt', { head: 100, disk: 'sstf' }],
+  ['detection', 'Work and Finish matrices'],
+  ['deadlock', 'Circular wait'],
+  ['deadlock', 'Textbook victim selection', 'recover_textbook.txt', { sched: 'fcfs' }],
+]
 async function overview() {
-  title('Overview')
-  $('#view').innerHTML = `<section class="demos">${Object.keys(fields)
+  title('Overview', btn('go', 'Experiment Lab', 'flask-conical', '', 'data-module="experiment"'))
+  const list = examples
     .map(
-      (k) =>
-        `<article>${icon(modules[k][1])}<h2>${modules[k][0]}</h2><p>${modules[k][2]}</p>${btn('demo', 'Open demo', 'arrow-right', '', `data-module="${k}"`)}</article>`,
+      (
+        [key, description, file],
+        i,
+      ) => `<button data-action="demo" data-module="${key}" data-example="${i}">
+    <span>${icon(modules[key][1])} ${modules[key][0]}</span><b>${description}</b>
+    <code>${file || modules[key][2]}</code>${icon('arrow-right')}</button>`,
     )
-    .join('')}
-    <article>${icon('flask-conical')}<h2>Experiment Lab</h2><p>Scheduling, thrashing and recovery</p>${btn('go', 'Explore', 'arrow-right', '', 'data-module="experiment"')}</article></section>
-    ${panel('Recent runs', '<div id="recent"></div>')}`
+    .join('')
+  $('#view').innerHTML =
+    panel('Simulation examples', `<div class="demos">${list}</div>`) +
+    panel('Recent runs', '<div id="recent"></div>')
   icons()
   const { runs } = await api('history')
   if ($('#recent')) {
@@ -241,7 +296,16 @@ async function compare() {
     sched: ['avg_waiting', 'avg_response', 'avg_turnaround', 'context_switches', 'utilization'],
     replace: ['page_faults', 'fault_rate', 'evictions', 'frame_waits', 'utilization'],
     disk: ['head_movement', 'avg_disk_wait', 'avg_fault_service', 'ticks'],
-    recover: ['deadlocks', 'kills', 'lost_work', 'avg_detect_delay', 'finished', 'ticks'],
+    recover: [
+      'victims',
+      'deadlocks',
+      'kills',
+      'released_units',
+      'lost_work',
+      'avg_detect_delay',
+      'finished',
+      'ticks',
+    ],
   }[field]
   selected = { data, field, results }
   const rows = results.map((r) => [
@@ -249,9 +313,22 @@ async function compare() {
     ...keys.map((k) => esc(r.summary[k])),
     btn('open-policy', 'Open', '', 'compact', `data-policy="${r.policy}"`),
   ])
+  const comparison =
+    field === 'recover'
+      ? `<div class="policy-compare">${results
+          .filter((r) => r.policy !== 'off')
+          .map(
+            (r) => `<div>
+    <h3>${names[r.policy]}</h3><p>${r.policy === 'min-work' ? 'Least CPU time' : 'Most units held'}</p>
+    ${r.recoveries.map((v) => `<div><b>t=${v.tick} · ${chip(v.pid)}</b> · ${v.lost} CPU ticks lost<br>Released ${v.released.map(([key, n]) => esc(key) + ' × ' + n).join(', ') || '0 units'}</div>`).join('') || 'No victims'}
+  </div>`,
+          )
+          .join('')}</div>`
+      : ''
   modal(
     'Compare policies',
     `<p>${esc(workload)} · ${field === 'disk' && workload === 'disk_textbook.txt' ? 'Textbook directions (SCAN down, C-LOOK up)' : field === 'replace' ? 'Paging on' : 'Same workload and settings'}</p>` +
+      comparison +
       table(['Policy', ...keys.map((k) => k.replaceAll('_', ' ')), ''], rows) +
       btn('compare-csv', 'Export CSV', 'download'),
   )
@@ -266,11 +343,22 @@ async function action(b) {
   switch (a) {
     case 'go':
       return navigate(key)
-    case 'demo':
-      delete sessions[key]
-      return navigate(key)
+    case 'demo': {
+      const [, , file, overrides] = examples[b.dataset.example]
+      return navigate(key, {
+        workload: file || modules[key][2],
+        config: { ...boot.defaults, ...modules[key][3], ...overrides },
+      })
+    }
     case 'run':
       return run()
+    case 'linked':
+      return navigate(mode === 'detection' ? 'deadlock' : 'detection', {
+        snapshot: result,
+        at: currentPosition(),
+        config: { ...result.config },
+        workload: result.workload,
+      })
     case 'settings': {
       const views = Object.keys(fields).filter((k) => k !== mode)
       const inspect = result
@@ -382,8 +470,12 @@ document.addEventListener('click', (e) => {
     document.body.classList.remove('open')
     return
   }
+  const step = e.target.closest('[data-step]')
+  if (step) return jumpToStep(+step.dataset.step)
+  const event = e.target.closest('[data-event]')
+  if (event) return jumpToEvent(+event.dataset.event)
   const t = e.target.closest('[data-tick]')
-  if (t) return jump(+t.dataset.tick)
+  if (t) return jump(+t.dataset.tick, t.dataset.ref === undefined ? undefined : +t.dataset.ref)
   const b = e.target.closest('[data-action]')
   if (b) action(b).catch(error)
 })

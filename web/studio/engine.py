@@ -94,6 +94,10 @@ def simulate(data, trace=True):
         raise ValueError("No simulator summary found.")
     summary, _, rows = report.partition("pid,name,")
     result["summary"] = dict(re.findall(r"(\w+)=(\S+)", summary))
+    # Report-only runs omit recovery counters. Count the sets printed by the detector.
+    if cfg["recover"] == "off" and cfg["deadlock-every"]:
+        reports = re.findall(r"^DEADLOCK t=\d+ pids:", raw, re.M)
+        result["summary"].update(deadlocks=str(len(reports)), kills="0", lost_work="0")
     if not trace:
         return result
 

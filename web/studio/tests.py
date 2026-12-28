@@ -47,6 +47,37 @@ class StudioTests(TestCase):
         self.assertIn([15, "DEADLOCK t=15 pids: 1 2"], result["events"])
         self.assertEqual(result["summary"]["lost_work"], "4")
 
+    def test_recovery_comparison(self):
+        result = self.post("compare", {"field": "recover", "workload": "recover_textbook.txt",
+                                       "config": {"sched": "fcfs", "deadlock-every": 5, "max-ticks": 60}})
+        policies = {r["policy"]: r["summary"] for r in result["results"]}
+        self.assertEqual(policies["off"]["deadlocks"], "1")
+        self.assertEqual(policies["off"]["kills"], "0")
+        self.assertEqual(policies["min-work"]["victims"], "P5")
+        self.assertEqual(policies["max-held"]["victims"], "P3")
+        self.assertEqual(policies["min-work"]["released_units"], "2")
+        self.assertEqual(policies["max-held"]["released_units"], "6")
+        by_policy = {r["policy"]: r["recoveries"] for r in result["results"]}
+        self.assertEqual(by_policy["max-held"], [
+            {"tick": 20, "pid": 3, "lost": 5, "released": [["A", 3], ["C", 3]]}])
+        self.assertEqual(by_policy["off"], [])
+
+    def test_detection_history(self):
+        self.post("run", {"module": "detection", "workload": "recover_textbook.txt",
+                          "config": {"sched": "fcfs", "deadlock-every": 5, "recover": "min-work"},
+                          "save": True})
+        saved = self.post("history", {})["runs"][0]
+        self.assertEqual(saved["module"], "detection")
+        self.assertEqual(saved["summary"]["deadlocks"], "1")
+
+    def test_shifted_philosophers(self):
+        rows = self.post("experiment", {"experiment": "shifted", "seed": 60})["rows"]
+        self.assertEqual(len(rows), 16)
+        for row in rows:
+            self.assertEqual(row["shift"], 59)
+            self.assertEqual(float(row["avg_detect_delay"]), -(9 + 59) % int(row["deadlock-every"]))
+            self.assertEqual(row["lost_work"], "2")
+
     def test_editor_and_history(self):
         source = "process A,B arrive=0\n cpu 2\nend\n"
         result = self.post("run", {"workload": "custom", "module": "cpu",
@@ -62,6 +93,18 @@ class StudioTests(TestCase):
             self.post("run", {"workload": "basic.txt", "module": "cpu", "config": options}, 400)
         self.post("sample", {"name": "../README.md"}, 400)
         self.post("experiment", {"experiment": "io", "seed": "1-100"}, 400)
+
+    def test_quantum_and_locality_sweeps(self):
+        rows = self.post("experiment", {"experiment": "quantum", "seed": 1})["rows"]
+        self.assertEqual({(r["sched"], int(r["quantum"])) for r in rows},
+                         {(s, q) for s in ("rr", "mlfq") for q in (1, 2, 4, 6, 8, 12, 16)})
+        self.assertTrue(all(int(r["page_faults"]) > 0 and float(r["avg_response"]) >= 0
+                            and int(r["context_switches"]) > 0 for r in rows))
+        rows = self.post("experiment", {"experiment": "locality", "seed": 1})["rows"]
+        self.assertEqual({(r["disk-pattern"], r["disk"]) for r in rows},
+                         {(p, d) for p in ("random", "local") for d in ("fcfs", "sstf", "scan", "clook")})
+        self.assertTrue(all(float(r["avg_fault_service"]) > 0 and int(r["head_movement"]) > 0
+                            and float(r["avg_disk_wait"]) >= 0 for r in rows))
 
     def test_experiment_runner(self):
         rows = self.post("experiment", {"experiment": "belady", "seed": 1})["rows"]
