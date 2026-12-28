@@ -1,0 +1,273 @@
+% Hai's sections for inclusion from docs/ with amsmath, graphicx and booktabs.
+% Figures come from tools/exp2.sh. Hand traces and full tables are in
+% docs/checks/ (mlfq, deadlock, disk, recover, exp2 and exp3).
+\section{MLFQ details, deadlock handling and disk scheduling}
+
+\subsection{MLFQ boost and demotion}
+
+The Guide fixes three levels, the quanta \(q,2q,4q\) and a boost every
+20 ticks. We had to decide what happens at the edges of these rules.
+A process that uses its whole quantum moves down even if it blocks in
+that same tick. A process preempted by a higher level keeps its level
+and gets a fresh quantum at its next dispatch. When a quantum ends, the
+process gives up the CPU only if another one is ready at its new level
+or higher.
+
+The kernel calls \texttt{should\_preempt} when a process is running and
+\texttt{pick} when the CPU is free, so either one can be the first call
+of a boost tick. Both call the same boost function, which remembers the
+last boosted tick and runs once. It appends levels 1 and 2 to level 0 in
+order and resets the level of every live process, including blocked ones.
+
+\subsection{Deadlock detection}
+
+We started from the detection algorithm of textbook Section~8.6.2.
+\textit{Work} begins as the available instances. A process whose request
+fits in \textit{Work} is assumed to finish and return its allocation.
+Whoever cannot finish this way is deadlocked.
+
+The textbook lets any fitting request proceed, but \texttt{ossim} grants
+each resource in FIFO order. Suppose R has two instances and A holds
+one. B asks for two and waits. A then asks for one more. One instance is
+free, but A is behind B in the queue, and B is waiting for A. Neither can
+continue, yet the textbook test would let A finish. Our detector
+therefore considers only the head of each queue and moves to the next
+waiter once the head can finish. It reports the remaining holders and
+the waiters ahead of them that block them. For \(n\) processes and \(m\)
+resources, one check takes \(O(nm)\) time.
+
+The detector covers resources only. A deadlock that involves semaphores
+is not reported.
+
+\subsection{Deadlock recovery}
+
+Our theme adds \texttt{--recover min-work} and
+\texttt{--recover max-held}. Without the option, the simulator only
+reports deadlocks, as before.
+
+\begin{itemize}
+\item \texttt{min-work} kills the deadlocked process with the least CPU
+time, to lose as little work as possible.
+\item \texttt{max-held} kills the one holding the most resource
+instances, to free as much as possible at once.
+\end{itemize}
+
+Ties go to the lower PID. After each kill, \texttt{kernel\_abort}
+releases what the victim held and grants the requests that now fit. We
+then run detection again and repeat until no deadlock is left, because
+one kill may not be enough.
+
+The summary reports two costs. \emph{Lost work} is the CPU time of the
+killed processes. \emph{Detection delay} is the tick of the check minus
+the tick when the last deadlocked process blocked.
+
+\subsection{Disk scheduling}
+
+SSTF picks the request nearest to the head. SCAN and C-LOOK share a
+helper that finds the nearest request in the current direction. When
+none is left, SCAN records the edge cylinder in \texttt{via[0]}, so that
+the trip to the edge counts as head movement, and turns around. C-LOOK
+keeps its direction and jumps to the farthest request on the other side.
+The jump also counts. Equal distances go to the older request. SSTF can
+starve a distant request while closer ones keep arriving.
+
+\subsection{Checks against hand calculations}
+
+We worked out each expected value in Table~\ref{tab:hai-checks} from the
+rules of the simulation or the textbook, and \texttt{ossim} gave the same
+numbers. They are all part of \texttt{make test}.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Hand-computed values reproduced by \texttt{ossim}.}
+\label{tab:hai-checks}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Workload & Setting & Expected value \\
+\midrule
+\texttt{arrivals} & MLFQ, \(q=2\) & waiting 15.33, response 0, 19 switches \\
+\texttt{mlfq\_check} & MLFQ, \(q=2\) & waiting 1.67, response 0.33, 5 switches \\
+\texttt{deadlock} & RR, check every 5 & \texttt{DEADLOCK t=15 pids:\ 1 2} \\
+\texttt{deadlock\_multi} & RR, check every 2 & none at tick 4, found at tick 6 \\
+\texttt{disk\_textbook} & SSTF / SCAN down / C-LOOK up & 236 / 236 / 322 cylinders \\
+\texttt{disk\_arrivals} & SSTF / SCAN up / C-LOOK up & 270 / 248 / 280 cylinders \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For the theme we used the example of textbook Section~8.6.2, with 7, 2
+and 6 instances of A, B and C. Checks run every five ticks. At tick 15
+the state is safe: \(P_0\) and \(P_2\) are not waiting for a resource, and
+what they return lets the others finish. At tick 16, \(P_2\) asks for one
+more C. Now only \(P_0\) can finish, and its single B helps nobody. The
+check at tick 20 must report \(P_1\) to \(P_4\), with a delay of
+\(20-16=4\) ticks.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Textbook deadlock at tick 20. Bold marks each policy's victim.}
+\label{tab:hai-recover}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+ & \(P_1\) & \(P_2\) & \(P_3\) & \(P_4\) \\
+\midrule
+CPU ticks used (\texttt{min-work})  & 4 & 5 & 3 & \textbf{2} \\
+Instances held (\texttt{max-held}) & 2 & \textbf{6} & 4 & 2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+From Table~\ref{tab:hai-recover}, \texttt{min-work} should kill \(P_4\)
+and lose 2 ticks, and \texttt{max-held} should kill \(P_2\) and lose 5.
+In both cases one kill is enough and the other four processes finish.
+The simulator agreed on every value.
+
+\section{Experiment 2. When does thrashing start?}
+
+\textbf{Question.} At how many frames does thrashing start under FIFO,
+LRU and Clock? Does Belady's anomaly appear for FIFO but not for LRU?
+
+\textbf{Belady's anomaly.} We ran one process on the reference string
+\(1,2,3,4,1,2,5,1,2,3,4,5\) and traced the faults by hand first. All 18
+values in Table~\ref{tab:hai-belady} matched. Going from three to four
+frames, FIFO rises from 9 to 10 faults while LRU falls from 10 to 8. The
+pages LRU keeps in \(k\) frames are always among those it keeps in
+\(k+1\), so extra frames cannot add faults. Clock shows the anomaly too.
+On this string it evicts the same pages as FIFO.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Page faults on the Belady string, by hand and in \texttt{ossim}.}
+\label{tab:hai-belady}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Frames & 1 & 2 & 3 & 4 & 5 & 6 \\
+\midrule
+FIFO  & 12 & 12 & 9  & \textbf{10} & 5 & 5 \\
+Clock & 12 & 12 & 9  & \textbf{10} & 5 & 5 \\
+LRU   & 12 & 12 & 10 & 8  & 5 & 5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Method for thrashing.} Every process makes 60 references to its
+own three pages, chosen at random, with no other I/O. The scheduler is
+RR with \(q=4\), and each point is the mean of seeds 1--5. We ran two
+sweeps: 1 to 10 processes sharing 12 frames, and 6 processes sharing 3
+to 24 frames. If all pages fit, each process should fault only on its
+first use of each page, a fault rate of \(3/60=0.05\). That holds up to 4
+processes in the first sweep and from 18 frames in the second.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.49\linewidth]{figures/exp2_procs_util.png}\hfill
+\includegraphics[width=.49\linewidth]{figures/exp2_frames_util.png}
+\caption{Mean CPU utilization in percent over five seeds. Left: more
+processes in 12 frames. Right: 6 processes with a varying number of frames.}
+\label{fig:hai-thrash}
+\end{figure}
+
+\textbf{Results.} The fault rate was exactly 0.05 wherever all pages
+fit. Figure~\ref{fig:hai-thrash} shows utilization falling as soon as
+they do not, but the three policies fall at different speeds. With 6
+processes and 15 frames, three short of the 18 needed, LRU still reached
+81.4\%, Clock 70.6\% and FIFO 38.4\%. This order held in every seed from
+15 to 17 frames. FIFO evicts the page loaded longest ago even if it is
+in constant use. LRU and Clock take recent use into account.
+
+So the start of thrashing depends on the policy. Among the frame counts
+we tested, FIFO first drops below half of its full utilization at 16
+frames, LRU and Clock only at 12.
+
+At 9 frames the policy no longer matters. About 64\% of references fault
+and utilization is 21\% for all three. Under LRU the same work takes
+1,711 ticks on average instead of 423, because the processes spend most
+of their time waiting for page-ins. This is thrashing: in the left
+panel, adding processes beyond the fifth lowers utilization further
+instead of using the idle CPU.
+
+\textbf{Limits.} At 12 frames the seeds disagree. The higher LRU mean
+there comes from two of the five, so we do not rank the policies at that
+point. The fault rate levels off near 0.65 and not 1 because one
+reference in three repeats the previous page, and such a repeat rarely
+faults.
+
+\section{Experiment 3. How often should we look for deadlocks?}
+
+\textbf{Question.} How does the detection interval trade unnoticed
+deadlock against lost work, and does the choice of victim matter?
+
+\textbf{Prediction.} With a check every \(k\) ticks, a deadlock that
+forms at tick \(f\) is found at the next multiple of \(k\), or at once if
+\(f\) is one. The delay is
+\begin{equation}
+d(k)=\lceil f/k\rceil\,k-f ,
+\label{eq:hai-delay}
+\end{equation}
+which averages \((k-1)/2\) when \(f\) is spread evenly. Lost work should
+not depend on \(k\) in our workloads. A deadlocked process does not run,
+so its CPU time stays the same until the check.
+
+\textbf{Method.} We used two sets of workloads. The first is five dining
+philosophers under RR with \(q=1\). Each takes one fork and then waits
+for the next, which deadlocks at tick 9. We made 60 copies with all
+arrivals shifted by 0 to 59 ticks, so that \(f\) is spread evenly. The
+second set comes from the generator with seeds 1--60 and RR with
+\(q=4\). Five processes form a resource ring and three others only
+compute. One resource has two instances, so the two policies can choose
+different victims. We compared both policies at eight intervals from 1
+to 30 ticks; Table~\ref{tab:hai-interval} shows six
+of them.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Mean results in ticks over 60 workloads per interval. For the
+philosophers both policies give the same values.}
+\label{tab:hai-interval}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Check interval \(k\) & 1 & 5 & 10 & 15 & 20 & 30 \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{Philosophers}} \\
+Detection delay & 0.00 & 2.00 & 4.50 & 7.00 & 9.50 & 14.50 \\
+Lost work       & 2.00 & 2.00 & 2.00 & 2.00 & 2.00 & 2.00 \\
+Turnaround      & 17.50 & 19.50 & 22.00 & 24.50 & 27.00 & 32.00 \\
+\midrule
+\multicolumn{7}{@{}l}{\emph{Generated rings with three background processes}} \\
+Detection delay, both policies  & 0.00 & 2.07 & 4.65 & 6.73 & 7.98 & 11.98 \\
+Lost work, \texttt{min-work}    & 2.75 & 2.75 & 2.75 & 2.75 & 2.75 & 2.75 \\
+Lost work, \texttt{max-held}    & 6.68 & 6.68 & 6.68 & 6.68 & 6.68 & 6.68 \\
+Turnaround, \texttt{min-work}   & 83.85 & 83.86 & 83.67 & 83.77 & 84.11 & 85.07 \\
+Turnaround, \texttt{max-held}   & 83.92 & 83.93 & 83.77 & 83.90 & 84.24 & 85.22 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Results.} The philosophers follow \((k-1)/2\) exactly
+(Table~\ref{tab:hai-interval}). For the generated rings we computed the
+lost work of each run from its workload file and the delay from
+Equation~\eqref{eq:hai-delay}. All 960 runs matched. As a control, we
+repeated them with every process requesting its resources in ascending
+order. No deadlock occurred. In the rings, the mean delay at \(k=20\)
+and \(k=30\) is below \((k-1)/2\) because the deadlocks all form between
+ticks 28 and 65, which is not an even spread for such long intervals.
+
+\textbf{Discussion.} In these workloads there is no trade between delay
+and lost work. Checking less often delays recovery but does not change
+what is lost. How much the delay hurts depends on the rest of the
+system. When all philosophers are stuck, the CPU idles and the mean
+turnaround of the survivors grows by the full delay. With background
+work, going from \(k=1\) to \(k=30\) adds 12 ticks of delay but only
+about 1.2 ticks of turnaround, because the CPU has other processes to run.
+
+The victim policy decides the lost work. On average \texttt{min-work}
+lost 2.75 ticks and \texttt{max-held} 6.68. One kill breaks a single
+ring under either policy, so the extra instances freed by
+\texttt{max-held} saved no further kills. We would choose
+\texttt{min-work} for workloads like these.
+
+\textbf{Limits.} Each run has one ring and one deadlock, and in the
+generated workloads all processes arrive at tick 0. With several
+overlapping deadlocks, \texttt{max-held} might need fewer kills. The
+simulator also charges no time for a check, so our results show no cost
+for \(k=1\). A real kernel would pay for every check.
