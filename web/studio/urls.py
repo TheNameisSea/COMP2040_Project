@@ -9,7 +9,20 @@ from .engine import DEFAULTS, POLICIES, SAMPLES, CHECKS, ROOT, generate, simulat
 from .experiments import experiment, SAVED
 from .models import Run
 
-MODULES = ("cpu", "sync", "memory", "disk", "deadlock")
+MODULES = ("cpu", "sync", "memory", "disk", "detection", "deadlock")
+
+
+def recovery_details(events):
+    victims = []
+    for tick, message in events:
+        kill = re.match(r"RECOVER t=\d+ kill P(\d+) .* cpu=(\d+)$", message)
+        if kill:
+            victims.append(dict(tick=tick, pid=int(kill[1]), lost=int(kill[2]), released=[]))
+        elif victims and victims[-1]["tick"] == tick:
+            release = re.match(r"P(\d+) release\((.+),(\d+)\)", message)
+            if release and int(release[1]) == victims[-1]["pid"]:
+                victims[-1]["released"].append((release[2], int(release[3])))
+    return victims
 
 
 def index(request):
@@ -50,7 +63,15 @@ def api(request, action):
                     cfg["direction"] = "down" if value == "scan" else "up"
                 if field == "replace":
                     cfg["paging"] = True
-                result = simulate({**data, "config": cfg}, trace=False)
+                result = simulate({**data, "config": cfg}, trace=field == "recover" and value != "off")
+                if field == "recover":
+                    victims = recovery_details(result.get("events", []))
+                    result = {k: result[k] for k in ("command", "output", "status", "summary")}
+                    result["recoveries"] = victims
+                    result["summary"]["victims"] = ", ".join(f"P{v['pid']}" for v in victims) or "—"
+                    units = sum(n for v in victims for _, n in v["released"])
+                    result["summary"]["released_units"] = str(units)
+                    result["summary"].setdefault("avg_detect_delay", "—")
                 results.append(dict(result, policy=value))
             result = {"results": results}
         elif action == "generate":

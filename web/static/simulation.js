@@ -1,51 +1,38 @@
-import {
-  $,
-  colors,
-  color,
-  icon,
-  btn,
-  ib,
-  options,
-  table,
-  chip,
-  panel,
-  esc,
-  icons,
-  download,
-} from './ui.js'
+import { memorySteps, diskSteps, recoverySteps, detectionSteps } from './walkthrough.js'
+import { $, color, icon, btn, ib, options, table, chip, panel, esc, icons, download } from './ui.js'
 import { replay, remaining } from './replay.js'
 import { detail, prepare, renderDetail } from './visuals.js'
 
 const metrics = {
   cpu: [
-    ['CPU utilization', 'utilization', 'activity'],
-    ['Avg. waiting', 'avg_waiting', 'clock-3', 'ticks'],
-    ['Avg. turnaround', 'avg_turnaround', 'timer', 'ticks'],
-    ['Context switches', 'context_switches', 'shuffle'],
+    ['CPU utilization', 'utilization'],
+    ['Avg. waiting', 'avg_waiting', 'ticks'],
+    ['Avg. turnaround', 'avg_turnaround', 'ticks'],
+    ['Context switches', 'context_switches'],
   ],
   sync: [
-    ['Finished', 'finished', 'check-check'],
-    ['CPU utilization', 'utilization', 'activity'],
-    ['Avg. waiting', 'avg_waiting', 'clock', 'ticks'],
-    ['Context switches', 'context_switches', 'shuffle'],
+    ['Finished', 'finished'],
+    ['CPU utilization', 'utilization'],
+    ['Avg. waiting', 'avg_waiting', 'ticks'],
+    ['Context switches', 'context_switches'],
   ],
   memory: [
-    ['References', 'mem_refs', 'list'],
-    ['Page faults', 'page_faults', 'file-warning'],
-    ['Fault rate', 'fault_rate', 'activity'],
-    ['Evictions', 'evictions', 'log-out'],
+    ['References', 'mem_refs'],
+    ['Page faults', 'page_faults'],
+    ['Fault rate', 'fault_rate'],
+    ['Evictions', 'evictions'],
   ],
   disk: [
-    ['Disk requests', 'disk_requests', 'hard-drive'],
-    ['Head movement', 'head_movement', 'move-horizontal', 'cyl'],
-    ['Avg. wait', 'avg_disk_wait', 'clock'],
-    ['Fault service', 'avg_fault_service', 'timer', 'ticks'],
+    ['Disk requests', 'disk_requests'],
+    ['Head movement', 'head_movement', 'cyl'],
+    ['Avg. wait', 'avg_disk_wait'],
+    ['Fault service', 'avg_fault_service', 'ticks'],
   ],
   deadlock: [
-    ['Deadlocks', 'deadlocks', 'triangle-alert'],
-    ['Victims', 'kills', 'user-minus'],
-    ['Lost CPU', 'lost_work', 'timer', 'ticks'],
-    ['Detection delay', 'avg_detect_delay', 'clock', 'ticks'],
+    ['Deadlocks', 'deadlocks'],
+    ['Victims', 'kills'],
+    ['Lost CPU', 'lost_work', 'ticks'],
+    ['Avg. detection delay', 'avg_detect_delay', 'ticks'],
   ],
 }
 function cards(mode, run) {
@@ -53,11 +40,11 @@ function cards(mode, run) {
   return (
     '<div class="cards">' +
     metrics[mode]
-      .map(([name, key, symbol, unit], i) => {
+      .map(([name, key, unit]) => {
         const v = data[key] ?? (key === 'kills' || key === 'lost_work' ? '0' : '—')
         const value = key === 'fault_rate' ? (+v * 100).toFixed(1) + '%' : v.replace('.00%', '%')
-        return `<article class="metric" style="--c:${[colors[0], colors[1], colors[2], colors[3]][i]}">
-      <div>${icon(symbol)} ${name}</div><strong>${esc(value)}</strong> <small>${unit || ''}</small></article>`
+        return `<article class="metric">
+      <div>${name}</div><strong data-metric="${key}">${esc(value)}</strong> <small>${unit || ''}</small></article>`
       })
       .join('') +
     '</div>'
@@ -120,7 +107,7 @@ function timeline() {
   }
   if (t % step) ticks += `<span style="left:100%">${t}</span>`
   const laneColors = lanes.map((id) =>
-    id === 'K' ? '#d781dc' : id === 'idle' ? '#708096' : color(id.slice(1)),
+    id === 'K' ? '#9040a6' : id === 'idle' ? '#606d80' : color(id.slice(1)),
   )
   tracks = new Map(lanes.map((id) => [id, { spans: [], shown: 0 }]))
   for (const span of [...run.spans, ...model.intervals]) tracks.get(span[2]).spans.push(span)
@@ -175,6 +162,163 @@ function player() {
     <select aria-label="Playback speed" id="speed">${options([0.5, 1, 2, 4, 8, 16, 64], 1, Object.fromEntries([0.5, 1, 2, 4, 8, 16, 64].map((n) => [n, n + '×'])))}</select>
     </div>`
 }
+
+const units = { memory: 'Reference', disk: 'Request', deadlock: 'Event', detection: 'Step' }
+function mountPlayer() {
+  const host = $('#transport')
+  const guided = model.guided
+  const unit = units[mode]
+  const speed = guided ? [0.5, 1, 2, 4] : [0.5, 1, 2, 4, 8, 16, 64]
+  const switches = `<div class="switches">${['Step-by-step', 'Tick replay'].map((label, i) => btn(i ? 'ticks' : 'guide', label, '', 'compact', `aria-pressed="${guided === !i}"`)).join('')}</div>`
+  const list = model.targets
+  const target = list
+    ? `<label>Snapshot <select id="snapshot">${options(
+        list.map((_, i) => i),
+        model.targetIndex,
+        list.map((t) => t.label),
+      )}</select></label>`
+    : ''
+  host.innerHTML = `<div class="transport-bar">${switches}${guided ? target : ''}
+    <div class="walk-buttons">
+    ${ib('first', 'rotate-ccw', 'Reset')}
+    ${btn('prev', 'Previous', 'chevron-left', 'compact')}
+    ${btn('next', 'Next ' + (guided ? unit.toLowerCase() : 'tick'), 'chevron-right', 'compact primary')}
+    ${btn('play', 'Auto', 'play', 'compact')}
+    ${btn('end', 'Show all', '', 'compact')}
+    </div>
+    <select id="speed" aria-label="Playback speed">${options(speed, 1, Object.fromEntries(speed.map((n) => [n, n + '×'])))}</select></div>
+    <div class="walk-position"><span id="progress-label"></span>
+    <input type="range" id="scrub" aria-label="${guided ? unit : 'Replay tick'}" min="0">
+    <span class="mono">Tick <b id="tick"></b> / ${end}</span></div>`
+  $('#scrub').oninput = (e) => {
+    stop()
+    if (model.guided) goTo(+e.target.value)
+    else seek(+e.target.value)
+  }
+  if ($('#snapshot'))
+    $('#snapshot').onchange = (e) => {
+      stop()
+      model.targetIndex = +e.target.value
+      model.points = detectionSteps(model, list[model.targetIndex])
+      goTo(1)
+    }
+  icons()
+}
+function targetFor(t, step, source = {}) {
+  const list = model.targets
+  const { limit, initial, phase } = source
+  let index = list.findIndex(
+    (p) =>
+      p.t === t && p.step === step && p.limit === limit && p.initial === initial && p.phase === phase,
+  )
+  if (index < 0) index = list.push({ t, step, limit, initial, phase, label: 'Selected · t=' + t }) - 1
+  return index
+}
+function setupGuide(at) {
+  const linked = at != null && typeof at === 'object'
+  const t = linked ? at.t : at
+  const chosen = linked ? model.steps[at.step] : undefined
+  if (mode === 'memory') model.points = memorySteps(model)
+  if (mode === 'disk') model.points = diskSteps(model, end)
+  if (mode === 'deadlock') {
+    model.points = recoverySteps(run, model)
+    model.eventIndex = new Map(model.points.map((point, i) => [point.event, i]))
+  }
+  if (mode === 'detection') {
+    model.targets = []
+    for (const step of model.steps) {
+      const { t, formed, victim } = step.decision
+      const label = step.after
+        ? 'After P' + victim
+        : model.targets.some((p) => p.t === t)
+          ? 'Recheck before P' + victim
+          : 'Detection'
+      model.targets.push({ t, step, label: label + ' · t=' + t })
+      if (!step.after && formed < t) {
+        for (const time of [formed - 1, formed])
+          if (time >= 0 && !model.targets.some((p) => p.t === time))
+            model.targets.push({
+              t: time,
+              label: (time === formed ? 'Formed' : 'Before formation') + ' · t=' + time,
+            })
+      }
+    }
+    if (!model.targets.length) {
+      const sample =
+        run.events.findLast(([, m]) => m.includes('acquire(') && m.includes('blocks'))?.[0] ?? 0
+      model.targets.push({ t: sample, label: 'Resources · t=' + sample })
+    }
+    model.targetIndex = linked ? targetFor(t, chosen, at) : 0
+    model.points = detectionSteps(model, model.targets[model.targetIndex])
+  }
+  model.guided = at == null || linked
+  mountPlayer()
+  if (!model.guided) return seek(t)
+  if (!linked) return goTo(0)
+  if (mode === 'detection') return goTo(1)
+  const match = model.points.findIndex(
+    (p) =>
+      p.t === t &&
+      p.step === chosen &&
+      p.limit === at.limit &&
+      p.initial === at.initial &&
+      p.phase === at.phase,
+  )
+  if (match >= 0) return goTo(match)
+  if (chosen) return goTo(model.points.findIndex((p) => p.step === chosen))
+  // A safe snapshot between resource events can only be shown in tick replay.
+  if (!model.points.some((p) => p.t === t)) {
+    model.guided = false
+    mountPlayer()
+    return seek(t)
+  }
+  goTo(model.points.findLastIndex((p) => p.t <= t))
+}
+function goTo(index, animate = false) {
+  const i = Math.max(0, Math.min(index, model.points.length - 1))
+  model.animate =
+    animate && i === model.index + 1 && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  model.index = i
+  const point = model.points[i]
+  seek(point.t, point.step, point.ref, point)
+  model.animate = false
+}
+function switchView(guided) {
+  if (model.guided === guided) return
+  stop()
+  model.guided = guided
+  if (guided && mode === 'detection') {
+    model.targetIndex = targetFor(tick, model.step)
+    model.points = detectionSteps(model, model.targets[model.targetIndex])
+  }
+  mountPlayer()
+  if (!guided) return seek(tick, model.step)
+  if (mode === 'detection') return goTo(1)
+  const exact = model.step ? model.points.findIndex((p) => p.step === model.step) : -1
+  goTo(exact < 0 ? model.points.findLastIndex((p) => p.t <= tick) : exact)
+}
+export function currentPosition() {
+  const { limit, initial, phase } = model.point ?? {}
+  return { t: tick, step: model.steps?.indexOf(model.step), limit, initial, phase }
+}
+function updatePlayer() {
+  const guided = model.guided
+  const max = guided ? model.points.length - 1 : end
+  const value = guided ? model.index : tick
+  $('#tick').textContent = tick
+  if ($('#transport')) {
+    $('#progress-label').textContent = guided ? `${units[mode]} ${value} / ${max}` : 'Timeline'
+    $('[data-action=prev]').disabled = value === 0
+    $('[data-action=next]').disabled = value === max
+    $('[data-action=play]').disabled = max === 0
+  }
+  const pct = (100 * value) / (max || 1) + '%'
+  $('#scrub').max = max
+  $('#scrub').value = value
+  $('#scrub').style.setProperty('--pos', pct)
+  return pct
+}
+
 export function showSimulation(module, data, at) {
   stop()
   run = data
@@ -183,7 +327,7 @@ export function showSimulation(module, data, at) {
   zoom = 1
   end = +run.summary.ticks
   const timelineMode = ['cpu', 'sync'].includes(mode)
-  model = replay(run, timelineMode)
+  model = replay(run, timelineMode, mode === 'deadlock' || mode === 'detection')
   const tools = timelineMode
     ? `<span class="subtle">${run.processes.length} processes</span>
     ${ib('minus', 'zoom-out', 'Zoom out') + ib('plus', 'zoom-in', 'Zoom in') + ib('gantt-png', 'download', 'Download full timeline PNG')}`
@@ -198,10 +342,10 @@ export function showSimulation(module, data, at) {
       )
     : ''
   $('#view').innerHTML =
-    (timelineMode ? flow() : cards(mode, run)) +
+    (timelineMode ? flow() : mode === 'detection' ? '' : cards(mode, run)) +
     (run.warning ? `<p class="warning">${esc(run.warning)}</p>` : '') +
     gantt +
-    detail(mode, run, model, player()) +
+    detail(mode, run, model, '<div id="transport"></div>') +
     `<div class="${timelineMode ? '' : 'split'}">${panel('Processes', '<div id="processes"></div>', btn('totals', 'Final metrics', '', 'compact') + btn('csv', 'CSV', 'download', 'plain compact'))}
      ${timelineMode ? '' : panel('Ready queue', '<div id="queue"></div>', '<span id="count" class="badge"></span>')}</div>
     ${panel('Event trace', '<div id="events"></div>', btn('terminal', 'Terminal', 'terminal', 'plain compact'))}
@@ -212,8 +356,9 @@ export function showSimulation(module, data, at) {
         .join('')}</div>`,
     )}
     </details>
-    <p class="subtle">${timelineMode ? 'Each tick shows arrivals and the queue before dispatch. Bars show elapsed time.' : 'Replay shows state after the selected tick.'} Tick ${end} is the final boundary.</p>`
+    <p class="subtle">${timelineMode ? 'Each tick shows arrivals and the queue before dispatch. Bars show elapsed time.' : mode === 'deadlock' ? 'Step through each victim and recheck within the same tick.' : 'Replay shows state after the selected tick.'} Tick ${end} is the final boundary.</p>`
   prepare(mode, run, model)
+  if (!timelineMode) return setupGuide(at)
   $('#scrub').oninput = (e) => jump(+e.target.value)
   if ($('#track'))
     $('#track').onclick = (e) => {
@@ -236,16 +381,19 @@ function queue(s) {
       .join('') +
     (model.visibleAt
       ? ''
-      : `<div class="queue-note"><span>Front</span><span>Back</span></div>
+      : model.point?.initial
+        ? '<div class="running">Before dispatch</div>'
+        : `<div class="queue-note"><span>Front</span><span>Back</span></div>
    <div class="running">On CPU ${model.owner[tick] ? chip(model.owner[tick]) : esc(run.spans.find(([a, b]) => tick >= a && tick < b)?.[2] || '—')}</div>`)
 }
-function seek(n) {
+function seek(n, step, ref, point) {
+  if ((tick === 0 && n > 0) || model.guided) $('#toast').hidden = true
   tick = Math.max(0, Math.min(n, end))
-  const s = model.seek(tick)
-  $('#tick').textContent = tick
-  const pct = (100 * tick) / (end || 1) + '%'
-  $('#scrub').value = tick
-  $('#scrub').style.setProperty('--pos', pct)
+  model.point = point
+  model.step = step ?? (!point ? model.steps?.find((item) => item.decision.t === tick) : undefined)
+  const s = model.seek(tick, model.step ?? point)
+  model.inspectRef = ref
+  const pct = updatePlayer()
   if ($('#cursor')) {
     updateFlow(s)
     drawTimeline()
@@ -305,14 +453,31 @@ function seek(n) {
   const start = Math.max(0, s.event - 100)
   const list = run.events
     .slice(start, s.event)
-    .map(([t, m], i) => [t, m, model.visibleAt?.[start + i] ?? t])
+    .map(([t, m], i) => [t, m, model.visibleAt?.[start + i] ?? t, start + i])
     .reverse()
   $('#events').innerHTML =
     list
-      .map(([t, m, visible]) => `<button data-tick="${visible}"><b>t=${t}</b>${esc(m)}</button>`)
+      .map(([t, m, visible, index]) => {
+        const event = model.guided ? model.eventIndex?.get(index) : undefined
+        if (event != null) return `<button data-event="${event}"><b>t=${t}</b>${esc(m)}</button>`
+        const step = model.steps?.findIndex((item) => item.decision.t === t && index < item.state.event)
+        const target = step >= 0 ? `data-step="${step}"` : `data-tick="${visible}"`
+        return `<button ${target}><b>t=${t}</b>${esc(m)}</button>`
+      })
       .join('') || '<p>No events yet</p>'
   renderDetail(mode, run, model, s)
-  if (tick === end) {
+  if (
+    mode === 'deadlock' &&
+    model.guided &&
+    model.index === model.points.length - 1 &&
+    model.index > 0
+  ) {
+    $('#detail .decision').innerHTML += `<div class="markers">${model.points
+      .slice(1, -1)
+      .map((p, i) => `<button data-event="${i + 1}">t=${p.t} · ${esc(p.title)}</button>`)
+      .join('')}</div>`
+  }
+  if (model.guided ? model.index === model.points.length - 1 : tick === end) {
     stop()
     if (model.visibleAt) $('#summary').open = true
   } else if (model.visibleAt && !tick) $('#summary').open = false
@@ -323,13 +488,55 @@ export function stop() {
   timer = null
   const b = $('[data-action=play]')
   if (b) {
-    b.innerHTML = icon('play')
+    b.innerHTML = icon('play') + ($('#transport') ? 'Auto' : '')
     icons()
   }
 }
-export function jump(n) {
+export function jump(n, ref) {
   stop()
-  seek(n)
+  if (model.guided) {
+    const i =
+      mode === 'disk'
+        ? model.disk.findIndex((r) => r.t === n) + 1
+        : ref == null
+          ? model.points.findIndex((p, j) => j > 0 && p.t === n && (mode !== 'deadlock' || p.formed))
+          : -1
+    if (i > 0) return goTo(i)
+    model.guided = false
+    mountPlayer()
+  }
+  seek(n, undefined, ref)
+}
+export function jumpToStep(index) {
+  const step = model.steps[index]
+  stop()
+  if (model.guided && mode === 'deadlock') return goTo(model.points.findIndex((p) => p.step === step))
+  if (model.guided && mode === 'detection') {
+    model.targetIndex = targetFor(step.decision.t, step)
+    model.points = detectionSteps(model, model.targets[model.targetIndex])
+    mountPlayer()
+    return goTo(1)
+  }
+  seek(step.decision.t, step)
+}
+export function jumpToEvent(index) {
+  stop()
+  goTo(index)
+}
+function advance(amount) {
+  if (model.guided) return goTo(model.index + Math.sign(amount), true)
+  const steps = model.steps
+  if (steps?.length) {
+    const adjacent = steps[steps.indexOf(model.step) + Math.sign(amount)]
+    if (adjacent?.decision.t === tick) return seek(tick, adjacent)
+    // Even fast playback visits each victim before crossing a detection.
+    const next =
+      amount > 0
+        ? steps.find((item) => item.decision.t > tick && item.decision.t <= tick + amount)
+        : steps.findLast((item) => item.decision.t < tick && item.decision.t >= tick + amount)
+    if (next) return seek(next.decision.t, next)
+  }
+  seek(tick + amount)
 }
 function saveTimeline() {
   const canvas = document.createElement('canvas')
@@ -338,10 +545,10 @@ function saveTimeline() {
   canvas.height = 2 * (120 + labels.length * 42)
   const ctx = canvas.getContext('2d')
   ctx.scale(2, 2)
-  ctx.fillStyle = '#151b25'
+  ctx.fillStyle = '#ffffff'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.font = '600 20px Inter'
-  ctx.fillStyle = '#eef3fa'
+  ctx.fillStyle = '#172538'
   ctx.fillText(
     'CPU timeline  ·  ' +
       run.workload +
@@ -355,7 +562,7 @@ function saveTimeline() {
   const x = (t) => 80 + (1080 * t) / Math.max(1, end)
   ctx.font = '14px Inter'
   ctx.textAlign = 'center'
-  ctx.strokeStyle = '#394555'
+  ctx.strokeStyle = '#d1dae6'
   for (let t = 0; t <= end; t += Math.max(1, Math.ceil(end / 12))) {
     ctx.fillText(t, x(t), 75)
     ctx.beginPath()
@@ -365,7 +572,7 @@ function saveTimeline() {
   }
   labels.forEach((id, i) => ctx.fillText(id, 40, 113 + i * 42))
   for (const [a, b, id] of run.spans) {
-    ctx.fillStyle = id === 'K' ? '#d781dc' : id === 'idle' ? '#708096' : color(id.slice(1))
+    ctx.fillStyle = id === 'K' ? '#9040a6' : id === 'idle' ? '#606d80' : color(id.slice(1))
     ctx.fillRect(x(a), 93 + labels.indexOf(id) * 42, Math.max(1, x(b) - x(a)), 30)
   }
   download('cpu-timeline.png', { url: canvas.toDataURL() })
@@ -373,20 +580,34 @@ function saveTimeline() {
 export function playback(action) {
   if (!$('#scrub')) return
   if (action === 'gantt-png') return saveTimeline()
-  const targets = { first: 0, prev: tick - 1, next: tick + 1, end }
-  if (action in targets) jump(targets[action])
+  if (action === 'guide' || action === 'ticks') return switchView(action === 'guide')
+  const targets = { first: 0, end }
+  if (action in targets) {
+    stop()
+    if (model.guided) return goTo(action === 'end' ? model.points.length - 1 : 0)
+    jump(targets[action])
+  }
+  if (action === 'prev' || action === 'next') {
+    stop()
+    advance(action === 'next' ? 1 : -1)
+  }
   if (action === 'totals') {
     totals = !totals
     $('[data-action=totals]').textContent = totals ? 'Live state' : 'Final metrics'
-    seek(tick)
+    seek(tick, model.step, model.inspectRef, model.point)
   }
   if (action === 'play') {
     if (timer) return stop()
-    if (tick === end) seek(0)
-    $('[data-action=play]').innerHTML = icon('pause')
+    if (model.guided) {
+      if (model.points.length < 2) return
+      if (model.index === model.points.length - 1) goTo(0)
+    } else if (tick === end) seek(0)
+    $('[data-action=play]').innerHTML = icon('pause') + ($('#transport') ? 'Pause' : '')
     icons()
     const speed = +$('#speed').value
-    timer = setInterval(() => seek(tick + Math.ceil(speed / 8)), 450 / Math.min(8, speed))
+    timer = model.guided
+      ? setInterval(() => advance(1), 1800 / speed)
+      : setInterval(() => advance(Math.ceil(speed / 8)), 450 / Math.min(8, speed))
     $('#speed').onchange = () => {
       if (timer) {
         stop()

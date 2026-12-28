@@ -70,14 +70,15 @@ async function editor(title, name) {
       ${btn('sample', 'Load', 'folder-open')}<label class="file">Import<input type="file" id="upload" accept=".txt"></label></div>
       <textarea id="source" spellcheck="false" aria-label="Workload text"></textarea>
       <div class="row pad">Run with demo settings for <select id="target">${options(
-        ['cpu', 'sync', 'memory', 'disk', 'deadlock'],
+        ['cpu', 'sync', 'memory', 'disk', 'detection', 'deadlock'],
         'cpu',
         {
           cpu: 'CPU Scheduling',
           sync: 'Synchronization',
           memory: 'Virtual Memory',
           disk: 'Disk Scheduling',
-          deadlock: 'Deadlocks',
+          detection: 'Deadlock Detection',
+          deadlock: 'Deadlock Recovery',
         },
       )}</select></div>`,
     )}
@@ -98,7 +99,31 @@ async function editor(title, name) {
   if (!source) await toolAction('sample')
   else setSource(source)
 }
+const recoveryLab = (name, count, question) => [
+  'E3 · ' + name,
+  'deadlock-every',
+  'recover',
+  ['avg_detect_delay', 'lost_work', 'avg_turnaround', 'cpu_idle', 'deadlocks', 'kills', 'ticks'],
+  count,
+  question,
+]
 const labs = {
+  quantum: [
+    'CPU · Quantum sensitivity',
+    'quantum',
+    'sched',
+    ['context_switches', 'avg_response', 'page_faults'],
+    5,
+    'How does the time slice affect Round Robin and MLFQ? Both use 12 frames and LRU.',
+  ],
+  locality: [
+    'Disk · Random and local requests',
+    'disk-pattern',
+    'disk',
+    ['head_movement', 'avg_disk_wait', 'avg_fault_service'],
+    5,
+    'Compare four disk policies with random and nearby file requests. Paging stays on. The head starts at cylinder 100, moving up.',
+  ],
   io: [
     'E1 · I/O and scheduling',
     'io',
@@ -131,24 +156,42 @@ const labs = {
     5,
     'How many three-page processes fit in twelve frames?',
   ],
-  cycle: [
-    'E3 · Cyclic requests',
-    'deadlock-every',
-    'recover',
-    ['avg_detect_delay', 'lost_work', 'deadlocks', 'kills', 'ticks'],
-    5,
-    'How do detection interval and recovery policy affect delay and lost CPU work?',
-  ],
-  ordered: [
-    'E3 · Ordered control',
-    'deadlock-every',
-    'recover',
-    ['avg_detect_delay', 'lost_work', 'deadlocks', 'kills', 'ticks'],
-    5,
+  deadlock: recoveryLab(
+    'Two resources',
+    1,
+    'When does the detector discover the deadlock formed at tick 12?',
+  ),
+  recover_textbook: recoveryLab(
+    'Textbook §8.6.2',
+    1,
+    'How much CPU work does each victim policy discard?',
+  ),
+  philosophers: recoveryLab(
+    'Five philosophers',
+    1,
+    'Does detection frequency affect lost work when all five processes tie?',
+  ),
+  shifted: recoveryLab(
+    'Shifted philosophers',
+    60,
+    'How does delay change when all five arrivals move together? The first copy arrives at tick 0.',
+  ),
+  cycle: recoveryLab(
+    'Cyclic requests',
+    60,
+    'How does background CPU work affect the cost of delayed recovery?',
+  ),
+  ordered: recoveryLab(
+    'Ordered control',
+    60,
     'Does acquiring the same resources in ascending order avoid deadlock?',
-  ],
+  ),
 }
 const units = {
+  quantum: 'Base quantum (ticks)',
+  head_movement: 'Head movement (cylinders)',
+  avg_disk_wait: 'Disk wait (ticks)',
+  avg_fault_service: 'Fault service (ticks)',
   avg_waiting: 'Waiting time (ticks)',
   avg_response: 'Response time (ticks)',
   utilization: 'CPU utilization (%)',
@@ -157,6 +200,8 @@ const units = {
   frame_waits: 'Frame waits',
   avg_detect_delay: 'Detection delay (ticks)',
   lost_work: 'Lost CPU work (ticks)',
+  cpu_idle: 'Idle CPU time (ticks)',
+  avg_turnaround: 'Turnaround time (ticks)',
   context_switches: 'Context switches',
   deadlocks: 'Deadlocks',
   kills: 'Victims',
@@ -174,7 +219,7 @@ function selectLab() {
   logs = []
   output = []
   $('#setup').innerHTML = `<p>${lab[5]}</p><div class="row pad">
-    <label>Seeds 1 to <input type="number" min="1" max="30" id="seeds" value="${lab[4]}" ${scenario === 'belady' ? 'disabled' : ''}></label>
+    <label ${lab[4] === 1 ? 'hidden' : ''}>${scenario === 'shifted' ? 'Copies' : 'Seeds 1 to'} <input type="number" min="1" max="${Math.max(30, lab[4])}" id="seeds" value="${lab[4]}"></label>
     <select id="metric" aria-label="Metric">${options(lab[3], lab[3][0], units)}</select>
     ${boot.saved.includes(scenario) ? btn('saved', 'Load project CSV', 'folder-open') : ''}
     <span class="spacer"></span><span id="progress"></span>${btn('cancel', 'Stop', 'square')}</div>`
@@ -198,12 +243,14 @@ function experiments(title, name) {
 function busy(on) {
   $('[data-action=cancel]').hidden = !on
   $('[data-action=sweep]').disabled = on
-  $('#seeds').disabled = on || scenario === 'belady'
+  $('#seeds').disabled = on || lab[4] === 1
   if ($('[data-action=saved]')) $('[data-action=saved]').disabled = on
 }
 async function sweep(saved) {
   const seeds = saved ? 1 : +$('#seeds').value
-  if (!Number.isInteger(seeds) || seeds < 1 || seeds > 30) throw Error('Choose 1 to 30 seeds.')
+  const limit = +$('#seeds').max
+  if (!Number.isInteger(seeds) || seeds < 1 || seeds > limit)
+    throw Error(`Choose a count from 1 to ${limit}.`)
   const epoch = ++active
   logs = []
   output = []
@@ -211,7 +258,7 @@ async function sweep(saved) {
   $('#results').innerHTML = ''
   try {
     for (let seed = 1; seed <= seeds; seed++) {
-      $('#progress').textContent = saved ? 'Reading CSV…' : 'Seed ' + seed + ' / ' + seeds
+      $('#progress').textContent = saved ? 'Reading CSV…' : 'Batch ' + seed + ' / ' + seeds
       const result = await api('experiment', { experiment: scenario, seed, saved })
       if (epoch !== active) return
       logs.push(result)
@@ -228,20 +275,28 @@ function draw() {
   if (!output.length) return
   const [, x, group] = lab,
     metric = $('#metric').value
-  const xx = [...new Set(output.map((r) => r[x]))].sort((a, b) => +a - +b)
+  const categorical = x === 'disk-pattern'
+  const xx = [...new Set(output.map((r) => r[x]))]
+  if (!categorical) xx.sort((a, b) => +a - +b)
   const groups = [...new Set(output.map((r) => r[group]))]
-  const series = groups.map((g) => ({
+  const series = groups.map((g, i) => ({
     name: g.toUpperCase(),
-    type: 'line',
-    symbolSize: 7,
-    lineStyle: { width: 2.5 },
+    type: categorical ? 'bar' : 'line',
+    barMaxWidth: 46,
+    symbolSize: group === 'recover' && i === 0 ? 12 : 7,
+    symbol: group === 'recover' && i === 1 ? 'rect' : 'emptyCircle',
+    lineStyle: { width: 2.5, type: group === 'recover' && i === 1 ? 'dashed' : 'solid' },
     data: xx.map((n) => {
       const vals = output
         .filter((r) => r[x] === n && r[group] === g && r[metric] && Number.isFinite(+r[metric]))
         .map((r) => +r[metric])
-      return [+n, vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(4) : null]
+      return [
+        categorical ? n : +n,
+        vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(4) : null,
+      ]
     }),
   }))
+  const sampleColumn = scenario === 'shifted' ? ['shift'] : lab[4] === 1 ? [] : ['seed']
   $('#results').innerHTML =
     panel(
       units[metric] + ' · mean across runs',
@@ -251,15 +306,17 @@ function draw() {
     panel(
       output.length + ' runs',
       table(
-        ['Seed', x, group, ...lab[3]],
-        output.map((r) => ['seed', x, group, ...lab[3]].map((k) => esc(r[k]))),
+        [...sampleColumn, x, group, ...lab[3]],
+        output.map((r) => [...sampleColumn, x, group, ...lab[3]].map((k) => esc(r[k]))),
       ),
       btn('lab-csv', 'CSV', 'download'),
     )
   plot({
-    legend: { textStyle: { color: '#c5d0dd' } },
+    legend: { type: 'scroll', textStyle: { color: '#35435b' } },
     grid: { left: 82, right: 32, top: 45, bottom: 55 },
-    xAxis: { ...axis, type: 'value', min: +xx[0], max: +xx.at(-1), name: units[x] },
+    xAxis: categorical
+      ? { ...axis, type: 'category', data: xx }
+      : { ...axis, type: 'value', min: +xx[0], max: +xx.at(-1), name: units[x] },
     yAxis: { ...axis, type: 'value', name: units[metric], nameGap: 55 },
     series,
   })
