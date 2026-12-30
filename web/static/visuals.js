@@ -1,6 +1,6 @@
 import { detect } from './walkthrough.js'
 import { bufferState, schedulerPanel, levelHistory } from './scheduling.js'
-import { memoryPanel, showMemory } from './memory.js'
+import { memoryPanel, showMemory } from './memory.js?v=2'
 import { $, btn, ib, panel, chip, table, color, colors, esc, plot, axis } from './ui.js'
 
 const tickButton = (t, label, cls = '') => `<button class="${cls}" data-tick="${t}">${label}</button>`

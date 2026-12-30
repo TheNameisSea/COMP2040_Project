@@ -1,3 +1,5 @@
+# Operating System Concepts companion slides (9th ed.). Bounded buffer example adapted for this workload.
+# https://www.os-book.com/OS9/slide-dir/PDF-dir/ch5.pdf#page=32
 # Bounded buffer with two slots (Sec. 7.1.1): semaphores empty=2, full=0,
 # mutex=1. The producer makes 3 items, the consumer takes 3. The consumer
 # must block on `full` until the producer has signalled it.

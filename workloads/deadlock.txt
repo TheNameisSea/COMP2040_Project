@@ -1,3 +1,5 @@
+# Operating System Concepts companion slides (9th ed.). Circular wait background for this adaptation.
+# https://www.os-book.com/OS9/slide-dir/PDF-dir/ch7.pdf#page=5
 # Classic two-resource deadlock (Sec. 8.2): A holds R1 and wants R2,
 # B holds R2 and wants R1. Both block forever; the run ends only because of
 # --max-ticks. Your deadlock_check() (checkpoint 1) must report {A, B}:

@@ -1,0 +1,29 @@
+# Practice exercise PDF: https://os-book.com/OS10/practice-exercises/PDF-practice-solu-dir/5.pdf
+# Operating System Concepts (10th ed.), exercise 5.4
+# ossim gives smaller numbers higher priority, so prio = 5 - book priority.
+# All jobs arrive together. A quantum of 10 lets each priority job finish.
+# Mean waits in command order are 6.20, 4.60, 11.00 and 7.20 ticks.
+#   ./ossim workloads/cpu_5_4.txt --sched fcfs --no-paging --gantt
+#   ./ossim workloads/cpu_5_4.txt --sched sjf --no-paging --gantt
+#   ./ossim workloads/cpu_5_4.txt --sched prio --quantum 10 --no-paging --gantt
+#   ./ossim workloads/cpu_5_4.txt --sched rr --quantum 2 --no-paging --gantt
+
+process P1 arrive=0 prio=3
+    cpu 2
+end
+
+process P2 arrive=0 prio=4
+    cpu 1
+end
+
+process P3 arrive=0 prio=1
+    cpu 8
+end
+
+process P4 arrive=0 prio=3
+    cpu 4
+end
+
+process P5 arrive=0 prio=2
+    cpu 5
+end

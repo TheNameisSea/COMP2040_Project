@@ -1,3 +1,5 @@
+# Operating System Concepts companion slides (9th ed.). Belady's anomaly reference string.
+# https://www.os-book.com/OS9/slide-dir/PDF-dir/ch9.pdf#page=32
 # Belady's anomaly (textbook Sec. 10.4.2): one process, the reference
 # string 1,2,3,4,1,2,5,1,2,3,4,5. Faults, computed by hand in
 # docs/checks/exp2.md:

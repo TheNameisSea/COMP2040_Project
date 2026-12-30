@@ -1,3 +1,5 @@
+# Operating System Concepts companion slides (9th ed.). P1's reference string.
+# https://www.os-book.com/OS9/slide-dir/PDF-dir/ch9.pdf#page=32
 # Paging workload: two processes whose reference streams do not fit in a
 # small memory. Run with e.g.
 #   ./ossim workloads/paging.txt --frames 3 --replace fifo --trace
