@@ -1,3 +1,5 @@
+# Operating System Concepts companion slides (9th ed.). FIFO example and reference string.
+# https://www.os-book.com/OS9/slide-dir/PDF-dir/ch9.pdf#page=32
 # Single process with the textbook reference string (Sec. 10.4.2):
 #   7,0,1,2,0,3,0,4,2,3,0,3,0,3,2,1,2,0,1,7,0,1
 # Expected page faults with 3 frames: FIFO 15, LRU 12, Optimal 9.

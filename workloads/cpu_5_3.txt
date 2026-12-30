@@ -1,0 +1,18 @@
+# Practice exercise PDF: https://os-book.com/OS10/practice-exercises/PDF-practice-solu-dir/5.pdf
+# Operating System Concepts (10th ed.), exercise 5.3(a-b)
+# Ten ticks per textbook time unit keeps the arrival at 0.4 exact.
+# Divide turnaround times by 10. Means are 10.53 for FCFS and 9.53 for SJF.
+#   ./ossim workloads/cpu_5_3.txt --sched fcfs --no-paging --gantt
+#   ./ossim workloads/cpu_5_3.txt --sched sjf --no-paging --gantt
+
+process P1 arrive=0
+    cpu 80
+end
+
+process P2 arrive=4
+    cpu 40
+end
+
+process P3 arrive=10
+    cpu 10
+end

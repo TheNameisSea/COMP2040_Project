@@ -1,3 +1,5 @@
+# Operating System Concepts companion slides (9th ed.). Detection example and allocation matrix.
+# https://www.os-book.com/OS9/slide-dir/PDF-dir/ch7.pdf#page=40
 # Theme 8 hand check: the detection example of textbook Sec. 8.6.2.
 # Resources A 7, B 2, C 6. The Allocation matrix is the textbook's. ossim
 # waits for one resource at a time, so each Request is one blocked acquire.

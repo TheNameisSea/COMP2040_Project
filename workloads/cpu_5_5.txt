@@ -1,0 +1,29 @@
+# Practice exercise PDF: https://os-book.com/OS10/practice-exercises/PDF-practice-solu-dir/5.pdf
+# Operating System Concepts (10th ed.), exercise 5.5
+# Preemptive priority with round robin among equals. Use prio = 41 - book priority.
+# Expect 105 busy ticks out of 120 (87.5%). P2 waits 80 - 25 - 25 = 30 ticks.
+#   ./ossim workloads/cpu_5_5.txt --sched prio --quantum 10 --no-paging --gantt
+
+process P1 arrive=0 prio=1
+    cpu 20
+end
+
+process P2 arrive=25 prio=11
+    cpu 25
+end
+
+process P3 arrive=30 prio=11
+    cpu 25
+end
+
+process P4 arrive=60 prio=6
+    cpu 15
+end
+
+process P5 arrive=100 prio=36
+    cpu 10
+end
+
+process P6 arrive=105 prio=31
+    cpu 10
+end
