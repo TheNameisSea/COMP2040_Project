@@ -283,7 +283,7 @@ static void dispatch(int cpu, pcb_t *p)
     if (p->first_run < 0) p->first_run = now;
     if (p->pid != last_pid_on_cpu[cpu]) { ctx_switches++; last_pid_on_cpu[cpu] = p->pid; }
     sched->on_dispatch(p);
-    if (cfg.cpus > 1) trace("CPU %d:", cpu);
+    if (cfg.cpus > 1) trace("CPU %d takes P%d", cpu, p->pid);
     trace("dispatch P%d (%s), burst remaining %d", p->pid, p->name, proc_burst_remaining(p));
 }
 
