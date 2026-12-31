@@ -78,6 +78,44 @@ class StudioTests(TestCase):
             self.assertEqual(float(row["avg_detect_delay"]), -(9 + 59) % int(row["deadlock-every"]))
             self.assertEqual(row["lost_work"], "2")
 
+    def test_two_cpus_and_rerun(self):
+        # Expected values: docs/checks/multicpu.md, section 4.
+        config = {"quantum": 2, "deadlock-every": 5, "recover": "min-work", "cpus": 2, "rerun": True}
+        run = simulate({"workload": "deadlock.txt", "config": config})
+        self.assertEqual(run["summary"]["finished"], "3/3")
+        self.assertEqual(run["summary"]["avg_turnaround"], "12.67")
+        self.assertEqual(run["summary"]["reruns"], "1")
+        self.assertEqual({span[4] for span in run["spans"]}, {0, 1})
+        self.assertIn([6, 7, "P1", "", 0], run["spans"])
+        self.assertIn([6, 8, "P3", "", 1], run["spans"])
+        # Report only cannot rerun anyone, so Compare leaves the option out there.
+        compared = self.post("compare", {"field": "recover", "workload": "deadlock.txt",
+                                         "config": {**config, "max-ticks": 60}})
+        finished = {r["policy"]: r["summary"]["finished"] for r in compared["results"]}
+        self.assertEqual(finished, {"off": "1/3", "min-work": "3/3", "max-held": "3/3"})
+
+    def test_check_cost(self):
+        run = simulate({"workload": "deadlock.txt", "config": {
+            "quantum": 2, "deadlock-every": 5, "recover": "min-work", "check-cost": 1}})
+        self.assertEqual(run["summary"]["cpu_kernel"], "3")
+        self.assertEqual([s[:2] for s in run["spans"] if s[2] == "K"], [[6, 7], [11, 12], [16, 17]])
+
+    def test_cpu_experiments(self):
+        rows = self.post("experiment", {"experiment": "rings", "seed": 3})["rows"]
+        self.assertEqual(len(rows), 32)
+        self.assertEqual({r["seed"] for r in rows}, {3})
+        self.assertEqual({r["kills"] for r in rows}, {"1"})
+        rows = self.post("experiment", {"experiment": "repeated_cost1", "seed": 1})["rows"]
+        self.assertEqual(len(rows), 27)
+        self.assertEqual({r["finished"] for r in rows}, {"8/8"})
+
+    def test_random_rounds(self):
+        settings = {"seed": 1, "procs": 4, "arrive-max": 0, "pages": 4, "locality": 0.8, "io": 0,
+                    "disk": 0, "disk-pattern": "random", "burst-min": 1, "burst-max": 3,
+                    "bursts-min": 1, "bursts-max": 1, "io-len-min": 1, "io-len-max": 1,
+                    "resources": 3, "resource-pattern": "random", "rounds": 2}
+        self.assertEqual(self.post("generate", settings)["output"].count("acquire"), 16)
+
     def test_editor_and_history(self):
         source = "process A,B arrive=0\n cpu 2\nend\n"
         result = self.post("run", {"workload": "custom", "module": "cpu",
@@ -89,7 +127,9 @@ class StudioTests(TestCase):
 
     def test_disallowed_options(self):
         for options in [{"sched": "rr --trace"}, {"paging": "yes"}, {"frames": -1},
-                        {"max-ticks": 20001}, {"csv": "results.csv"}, {"recover": "min-work"}]:
+                        {"max-ticks": 20001}, {"csv": "results.csv"}, {"recover": "min-work"},
+                        {"cpus": 0}, {"cpus": 17}, {"rerun": True}, {"rerun": 1},
+                        {"check-cost": 1}, {"check-cost": 5, "deadlock-every": 5}]:
             self.post("run", {"workload": "basic.txt", "module": "cpu", "config": options}, 400)
         self.post("sample", {"name": "../README.md"}, 400)
         self.post("experiment", {"experiment": "io", "seed": "1-100"}, 400)

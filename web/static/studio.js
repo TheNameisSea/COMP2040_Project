@@ -61,12 +61,12 @@ const modules = {
   validate: ['Validation', 'list-checks'],
 }
 const fields = {
-  cpu: ['workload', 'sched', 'quantum', 'paging'],
+  cpu: ['workload', 'sched', 'quantum', 'cpus', 'paging'],
   sync: ['workload', 'sched', 'quantum', 'paging'],
   memory: ['workload', 'replace', 'frames', 'paging'],
   disk: ['workload', 'disk', 'head', 'direction'],
   detection: ['workload', 'deadlock-every', 'recover', 'quantum'],
-  deadlock: ['workload', 'deadlock-every', 'recover', 'quantum'],
+  deadlock: ['workload', 'deadlock-every', 'recover', 'quantum', 'cpus', 'rerun'],
 }
 const labels = {
   sched: 'Scheduler',
@@ -85,6 +85,9 @@ const labels = {
   'seek-speed': 'Seek speed',
   'transfer-cost': 'Transfer cost',
   'max-ticks': 'Max ticks',
+  cpus: 'CPUs',
+  rerun: 'Rerun victims',
+  'check-cost': 'Cost per check',
 }
 const names = {
   rr: 'Round Robin',
@@ -126,12 +129,12 @@ const title = (name, actions = '') =>
 function control(key) {
   const value = key === 'workload' ? workload : cfg[key]
   const values = key === 'workload' ? [...boot.samples, 'custom'] : boot.policies[key]
-  const ticks = ['quantum', 'deadlock-every', 'max-ticks'].includes(key)
+  const ticks = ['quantum', 'deadlock-every', 'max-ticks', 'check-cost'].includes(key)
   const widget = values
     ? `<select data-key="${key}">${options(values, value, names)}</select>`
-    : key === 'paging'
-      ? `<input data-key="paging" type="checkbox" role="switch" ${value ? 'checked' : ''}><span>${value ? 'On' : 'Off'}</span>`
-      : `<input data-key="${key}" type="number" value="${value}" min="0">${ticks ? '<span>ticks</span>' : ''}`
+    : typeof value === 'boolean'
+      ? `<input data-key="${key}" type="checkbox" role="switch" ${value ? 'checked' : ''}><span>${value ? 'On' : 'Off'}</span>`
+      : `<input data-key="${key}" type="number" value="${value}" min="${key === 'cpus' ? 1 : 0}" ${key === 'cpus' ? 'max="16"' : ''}>${ticks ? '<span>ticks</span>' : ''}`
   return `<label class="field ${key}">${labels[key]}<div>${widget}</div></label>`
 }
 function controls() {
@@ -149,7 +152,7 @@ document.addEventListener('change', (e) => {
   const key = e.target.dataset.key
   if (!key) return
   if (e.target.closest('dialog')) {
-    if (key === 'paging') e.target.nextElementSibling.textContent = e.target.checked ? 'On' : 'Off'
+    if (e.target.type === 'checkbox') e.target.nextElementSibling.textContent = e.target.checked ? 'On' : 'Off'
     return
   }
   update(e.target)
@@ -186,7 +189,7 @@ function update(input) {
         : input.type === 'number'
           ? input.valueAsNumber
           : input.value
-  if (key === 'paging') input.nextElementSibling.textContent = input.checked ? 'On' : 'Off'
+  if (input.type === 'checkbox') input.nextElementSibling.textContent = input.checked ? 'On' : 'Off'
 }
 async function run(save = true, at) {
   const epoch = ++revision,
@@ -225,6 +228,7 @@ function historyRows(rows) {
 const examples = [
   ['cpu', 'Arrivals and preemption'],
   ['cpu', 'MLFQ demotions and boosts', 'mlfq_check.txt', { sched: 'mlfq', quantum: 2 }],
+  ['cpu', 'Six jobs on two CPUs', 'arrivals.txt', { cpus: 2 }],
   ['sync', 'Producer and consumer'],
   ['memory', 'Clock replacement'],
   ['memory', 'Two processes sharing one frame', 'paging.txt', { frames: 1 }],
@@ -232,6 +236,7 @@ const examples = [
   ['disk', 'Requests arriving during a seek', 'disk_arrivals.txt', { head: 100, disk: 'sstf' }],
   ['detection', 'Work and Finish matrices'],
   ['deadlock', 'Circular wait'],
+  ['deadlock', 'Two CPUs and a victim that runs again', 'deadlock.txt', { cpus: 2, rerun: true }],
   ['deadlock', 'Textbook victim selection', 'recover_textbook.txt', { sched: 'fcfs' }],
 ]
 async function overview() {
@@ -275,7 +280,8 @@ async function navigate(key, custom = null) {
   window.scrollTo(0, 0)
   if (key === 'overview') return overview()
   if (!fields[key]) return toolsPage(key, name, title)
-  cfg = custom?.config ?? sessions[key]?.cfg ?? { ...boot.defaults, ...preset }
+  // Runs saved before an option existed get its default.
+  cfg = { ...boot.defaults, ...(custom?.config ?? sessions[key]?.cfg ?? preset) }
   workload = custom?.workload ?? sessions[key]?.workload ?? sample
   title(name, btn('compare', 'Compare', 'columns-2') + btn('run', 'Run simulation', 'play', 'primary'))
   controls()

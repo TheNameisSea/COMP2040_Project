@@ -304,6 +304,7 @@ function selection(run, step) {
     return `<h3>${label} aborted</h3>
       <p>${lost} CPU tick${lost === 1 ? '' : 's'} lost · Released ${freed.join(', ') || '0 units'}</p>
       ${outcome.length ? table(['Granted to', 'Resource', 'Units'], outcome) : '<p>No new grants.</p>'}
+      ${run.config.rerun ? `<p>P${victim} starts again from its first operation at t=${t + 1}.</p>` : ''}
       <p class="outcome">${step.more ? 'Deadlock persists. Step forward to see the next selection.' : 'Recheck complete · No deadlock remains.'}</p>`
   }
   const key = policy === 'min-work' ? 'cpu' : 'held'

@@ -67,21 +67,26 @@ function updateFlow(s) {
   const arriving = run.processes.filter((p) => +p.arrival === tick)
   const upcoming = run.processes.filter((p) => +p.arrival > tick)
   const next = Math.min(...upcoming.map((p) => +p.arrival))
-  const here = arriving.map((p) => chip(p.pid)).join(' ')
+  const again = run.events
+    .filter(([t, m]) => t === tick && / arrives$/.test(m))
+    .map(([, m]) => +m.match(/^P(\d+)/)[1])
+    .filter((pid) => +run.processes[pid - 1].arrival < tick)
+  const here = [...arriving.map((p) => chip(p.pid)), ...again.map((pid) => chip(pid) + ' again')].join(' ')
   const later = upcoming
     .filter((p) => +p.arrival === next)
     .map((p) => chip(p.pid))
     .join(' ')
   $('#arrivals').innerHTML = here ? here + ' now' : later ? later + ' at t=' + next : 'All arrived'
-  const last = model.owner[tick - 1]
   $('#cpu-window').textContent = tick ? 't=' + (tick - 1) + ' → ' + tick : ''
   $('#on-cpu').innerHTML = !tick
     ? 'Not started'
-    : last
-      ? chip(last) + ' ' + esc(run.processes[last - 1].name)
-      : run.spans.find(([a, b]) => a < tick && b >= tick)?.[2] === 'K'
-        ? 'Kernel'
-        : 'Idle'
+    : model
+        .cpusAt(tick - 1)
+        .map((id, c) => {
+          const work = typeof id === 'number' ? chip(id) + ' ' + esc(run.processes[id - 1].name) : id === 'K' ? 'Kernel' : 'Idle'
+          return cpuCount() > 1 ? `<div class="cpu-row"><small>CPU ${c}</small> ${work}</div>` : work
+        })
+        .join('')
   const blocked = all.filter((p) => p.state === 'WAITING')
   $('#blocked').innerHTML =
     blocked
@@ -92,10 +97,22 @@ function updateFlow(s) {
       .join(' ') || 'None'
 }
 
-function timeline() {
+const cpuCount = () => run.config.cpus ?? 1
+const spanColor = (id) => (id === 'K' ? '#9040a6' : id === 'idle' ? '#606d80' : color(id.slice(1)))
+// Several CPUs can be idle at once, so each one gets its own lane.
+function laneNames() {
   const lanes = run.processes.map((p) => 'P' + p.pid)
+  if (cpuCount() > 1) return [...lanes, ...Array.from({ length: cpuCount() }, (_, c) => 'CPU ' + c)]
   if (+run.summary.cpu_kernel) lanes.push('K')
   if (+run.summary.cpu_idle) lanes.push('idle')
+  return lanes
+}
+function lanesOf([, , id, , cpu]) {
+  if (cpu == null) return [id]
+  return id === 'idle' ? [] : id === 'K' ? ['CPU ' + cpu] : [id, 'CPU ' + cpu]
+}
+function timeline() {
+  const lanes = laneNames()
   const t = Math.max(1, end)
   const step =
     [1, 2, 4, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 2000].find((n) => n >= t / (11 * zoom)) || 2000
@@ -106,11 +123,10 @@ function timeline() {
     ticks += `<span style="left:${pct(x)}">${x}</span>`
   }
   if (t % step) ticks += `<span style="left:100%">${t}</span>`
-  const laneColors = lanes.map((id) =>
-    id === 'K' ? '#9040a6' : id === 'idle' ? '#606d80' : color(id.slice(1)),
-  )
+  const laneColors = lanes.map((id) => (id.startsWith('CPU') ? '#35435b' : spanColor(id)))
   tracks = new Map(lanes.map((id) => [id, { spans: [], shown: 0 }]))
-  for (const span of [...run.spans, ...model.intervals]) tracks.get(span[2]).spans.push(span)
+  for (const span of [...run.spans, ...model.intervals])
+    for (const id of lanesOf(span)) tracks.get(id).spans.push(span)
   for (const track of tracks.values()) track.spans.sort((a, b) => a[0] - b[0])
   const lane = (id, i) => {
     const arrival = Number(run.processes[i]?.arrival)
@@ -140,7 +156,8 @@ function drawTimeline() {
       track.shown--
     }
     for (let i = Math.max(0, track.shown - 1); i < track.spans.length; i++) {
-      const [a, b, , state] = track.spans[i]
+      const [a, b, who, state, cpu] = track.spans[i]
+      const text = id.startsWith('CPU') ? who : cpu == null ? id : 'C' + cpu
       if (a >= tick) break
       const until = Math.min(tick, b)
       const block = box.children[i] || box.appendChild(document.createElement('div'))
@@ -148,8 +165,10 @@ function drawTimeline() {
       block.className = state ? 'period ' + state.toLowerCase() : 'block'
       block.style.left = (100 * a) / end + '%'
       block.style.width = (100 * (until - a)) / end + '%'
-      block.title = id + ' · ' + (state ? label : 'CPU') + ' · [' + a + ', ' + until + ')'
-      block.textContent = !state && ((until - a) * zoom) / end > 0.027 ? id : ''
+      if (id.startsWith('CPU')) block.style.setProperty('--c', spanColor(who))
+      const place = state ? label : cpu == null ? 'CPU' : id.startsWith('CPU') ? (who === 'K' ? 'Kernel' : who) : 'CPU ' + cpu
+      block.title = id + ' · ' + place + ' · [' + a + ', ' + until + ')'
+      block.textContent = !state && ((until - a) * zoom) / end > 0.027 ? text : ''
       track.shown = i + 1
     }
   }
@@ -384,7 +403,10 @@ function queue(s) {
       : model.point?.initial
         ? '<div class="running">Before dispatch</div>'
         : `<div class="queue-note"><span>Front</span><span>Back</span></div>
-   <div class="running">On CPU ${model.owner[tick] ? chip(model.owner[tick]) : esc(run.spans.find(([a, b]) => tick >= a && tick < b)?.[2] || '—')}</div>`)
+   ${model
+     .cpusAt(tick)
+     .map((id, c) => `<div class="running">On CPU ${cpuCount() > 1 ? c + ' ' : ''}${typeof id === 'number' ? chip(id) : esc(id || '—')}</div>`)
+     .join('')}`)
 }
 function seek(n, step, ref, point) {
   if ((tick === 0 && n > 0) || model.guided) $('#toast').hidden = true
@@ -432,6 +454,8 @@ function seek(n, step, ref, point) {
           'Burst left',
           'CPU',
           ...(sliced ? ['Slice'] : []),
+          ...(cpuCount() > 1 ? ['On'] : []),
+          ...(run.config.rerun ? ['Reruns'] : []),
         ],
         run.processes.map((p) => {
           const live = s.processes[p.pid],
@@ -446,6 +470,8 @@ function seek(n, step, ref, point) {
             remaining(live),
             live.cpu,
             ...(sliced ? [state === 'RUNNING' ? ((live.used - 1) % size) + 1 + '/' + size : '—'] : []),
+            ...(cpuCount() > 1 ? [state === 'RUNNING' ? 'CPU ' + live.on : '—'] : []),
+            ...(run.config.rerun ? [live.reruns || 0] : []),
           ]
         }),
       )
@@ -571,9 +597,11 @@ function saveTimeline() {
     ctx.stroke()
   }
   labels.forEach((id, i) => ctx.fillText(id, 40, 113 + i * 42))
-  for (const [a, b, id] of run.spans) {
-    ctx.fillStyle = id === 'K' ? '#9040a6' : id === 'idle' ? '#606d80' : color(id.slice(1))
-    ctx.fillRect(x(a), 93 + labels.indexOf(id) * 42, Math.max(1, x(b) - x(a)), 30)
+  for (const span of run.spans) {
+    const [a, b, id] = span
+    ctx.fillStyle = spanColor(id)
+    for (const lane of lanesOf(span))
+      ctx.fillRect(x(a), 93 + labels.indexOf(lane) * 42, Math.max(1, x(b) - x(a)), 30)
   }
   download('cpu-timeline.png', { url: canvas.toDataURL() })
 }

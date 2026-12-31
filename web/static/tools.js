@@ -50,11 +50,12 @@ const genDefaults = {
   'io-len-max': 5,
   resources: 0,
   'resource-pattern': 'cycle',
+  rounds: 5,
 }
 const field = (key, v) =>
   `<label class="field">${key.replaceAll('-', ' ')}<div>${
     typeof v === 'string'
-      ? `<select name="${key}">${options(key === 'resource-pattern' ? ['cycle', 'ordered'] : ['random', 'local'], v)}</select>`
+      ? `<select name="${key}">${options(key === 'resource-pattern' ? ['cycle', 'ordered', 'random'] : ['random', 'local'], v)}</select>`
       : `<input type="number" name="${key}" value="${v}" step="any">`
   }</div></label>`
 
@@ -187,6 +188,31 @@ const labs = {
     'Does acquiring the same resources in ascending order avoid deadlock?',
   ),
 }
+const cpuLab = (name, count, question) => [
+  'E3 · ' + name,
+  'deadlock-every',
+  'cpus',
+  ['avg_turnaround', 'avg_detect_delay', 'lost_work', 'utilization', 'kills', 'ticks'],
+  count,
+  question,
+]
+Object.assign(labs, {
+  rings: cpuLab(
+    'One deadlock on 1 to 8 CPUs',
+    60,
+    'Does the detection interval matter more with more CPUs? Checks are free and victims do not run again. Min-work.',
+  ),
+  repeated_cost0: cpuLab(
+    'Repeated deadlocks, free checks',
+    60,
+    'Eight processes deadlock many times and victims run again. A check takes no time. Min-work.',
+  ),
+  repeated_cost1: cpuLab(
+    'Repeated deadlocks, 1 tick per check',
+    60,
+    'The same workloads, but each check uses one tick of CPU 0. Which interval is best? Min-work.',
+  ),
+})
 const units = {
   quantum: 'Base quantum (ticks)',
   head_movement: 'Head movement (cylinders)',
@@ -280,7 +306,7 @@ function draw() {
   if (!categorical) xx.sort((a, b) => +a - +b)
   const groups = [...new Set(output.map((r) => r[group]))]
   const series = groups.map((g, i) => ({
-    name: g.toUpperCase(),
+    name: group === 'cpus' ? g + (g === '1' ? ' CPU' : ' CPUs') : g.toUpperCase(),
     type: categorical ? 'bar' : 'line',
     barMaxWidth: 46,
     symbolSize: group === 'recover' && i === 0 ? 12 : 7,

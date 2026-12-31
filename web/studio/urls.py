@@ -63,6 +63,8 @@ def api(request, action):
                     cfg["direction"] = "down" if value == "scan" else "up"
                 if field == "replace":
                     cfg["paging"] = True
+                if value == "off":
+                    cfg["rerun"] = False
                 result = simulate({**data, "config": cfg}, trace=field == "recover" and value != "off")
                 if field == "recover":
                     victims = recovery_details(result.get("events", []))

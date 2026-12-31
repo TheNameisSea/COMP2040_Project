@@ -391,6 +391,15 @@ article {
 .controls:has(.direction) {
   grid-template-columns: 1.4fr 1fr 0.78fr 0.85fr auto;
 }
+@media (min-width: 741px) {
+  .controls:has(.cpus) {
+    grid-template-columns: 1.35fr 1.14fr 0.78fr 0.5fr 0.58fr auto;
+  }
+  .controls:has(.cpus):has(.rerun) {
+    grid-template-columns: 1.3fr 0.8fr 0.95fr 0.75fr 0.5fr 0.75fr auto;
+    gap: 14px;
+  }
+}
 .field {
   display: block;
   min-width: 0;
@@ -425,11 +434,13 @@ article {
   color: var(--muted);
   font-weight: 420;
 }
-.field.paging span {
+.field.paging span,
+.field.rerun span {
   position: static;
   font-size: 13px;
 }
-.paging input {
+.paging input,
+.rerun input {
   appearance: none;
   cursor: pointer;
   margin: 0;
@@ -440,7 +451,8 @@ article {
   height: 20px;
   padding: 3px;
 }
-.paging input:before {
+.paging input:before,
+.rerun input:before {
   content: '';
   display: block;
   border-radius: 100%;
@@ -449,10 +461,12 @@ article {
   background: #ffffff;
   transition: 0.2s;
 }
-.paging input:checked {
+.paging input:checked,
+.rerun input:checked {
   background: var(--accent);
 }
-.paging input:checked:before {
+.paging input:checked:before,
+.rerun input:checked:before {
   transform: translateX(16px);
   background: #ffffff;
 }
@@ -1949,4 +1963,15 @@ pre {
   .legend span {
     gap: 5px;
   }
+}
+.cpu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cpu-row small {
+  color: var(--muted);
+}
+.lane[data-lane^='CPU'] label i {
+  display: none;
 }
