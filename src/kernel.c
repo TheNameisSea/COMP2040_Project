@@ -16,6 +16,10 @@
  *      disk_kick() again for requests made during the tick.
  *   5. deadlock_check() if it is time, then now++.
  *
+ * With --cpus N (D-22) steps 2 and 4 are done for every CPU, lowest number
+ * first. All CPUs share the scheduler's ready queue. Step 2 first preempts on
+ * all CPUs and then fills the free ones, so the N best processes run.
+ *
  * Operations that take no time (signal, release, and a wait or acquire that
  * does not block) are done inside kernel_advance(), so a process is only in
  * the ready queue when it has cpu work. If the running process finishes a
@@ -35,19 +39,21 @@
 #include "disk.h"
 #include "sync.h"
 
-pcb_t *running = NULL;
+pcb_t *running[MAX_CPUS];
 long   ctx_switches = 0;
 tick_t cpu_busy_ticks = 0, cpu_idle_ticks = 0, cpu_kernel_ticks = 0;
 long   frame_waits = 0;
 long   fault_service_total = 0, faults_served = 0;
 int    aborted = 0;
 
-static int   *gantt = NULL;      /* pid for each tick, 0 idle, -1 kernel */
+static int   *gantt[MAX_CPUS];   /* pid for each tick, 0 idle, -1 kernel */
 static tick_t gantt_cap = 0;
 static int    finished = 0;
-static int    last_pid_on_cpu = 0;
+static int    last_pid_on_cpu[MAX_CPUS];
+static int    checking = 0;       /* ticks CPU 0 still needs for a deadlock check (D-23) */
 static bool   executing = false;  /* true while we are in execute_tick() */
-static pcb_t *continuing = NULL;  /* the process whose burst just ended on the CPU */
+static pcb_t *continuing = NULL;  /* the process whose burst just ended on a CPU */
+static int    continuing_cpu = 0; /* and that CPU */
 static queue_t frame_waiters;     /* page faults that found no frame to evict */
 static tick_t fault_start[MAX_PROCS + 1];   /* tick of the last page fault, by pid */
 
@@ -56,28 +62,40 @@ static tick_t fault_start[MAX_PROCS + 1];   /* tick of the last page fault, by p
  * event came at the start of the tick, so it is `now`. */
 static tick_t completion_time(void) { return executing ? now + 1 : now; }
 
-int gantt_pid_at(tick_t t) { return (t >= 0 && t < gantt_cap) ? gantt[t] : 0; }
+int gantt_pid_at(int cpu, tick_t t)
+{
+    return (t >= 0 && t < gantt_cap) ? gantt[cpu][t] : 0;
+}
 
-static void gantt_record(int pid)
+static void gantt_record(int cpu, int pid)
 {
     if (now >= gantt_cap) return;
-    gantt[now] = pid;
+    gantt[cpu][now] = pid;
+}
+
+/* Put every op of p back to its start. */
+static void reset_ops(pcb_t *p)
+{
+    p->cur = 0;
+    for (int k = 0; k < p->nops; k++) {
+        p->ops[k].remaining = p->ops[k].type == OP_CPU ? p->ops[k].length : 0;
+        p->ops[k].ref_pos = 0;
+    }
 }
 
 void kernel_init(void)
 {
     gantt_cap = cfg.max_ticks;
-    gantt = calloc((size_t)gantt_cap, sizeof(int));
-    if (!gantt) die("out of memory");
+    for (int c = 0; c < cfg.cpus; c++) {
+        gantt[c] = calloc((size_t)gantt_cap, sizeof(int));
+        if (!gantt[c]) die("out of memory");
+    }
     q_init(&frame_waiters);
     for (int i = 0; i < nprocs; i++) {
         pcb_t *p = &procs[i];
-        p->state = P_NEW; p->cur = 0;
+        p->state = P_NEW;
         p->first_run = -1; p->finish = -1;
-        for (int k = 0; k < p->nops; k++) {
-            p->ops[k].remaining = p->ops[k].type == OP_CPU ? p->ops[k].length : 0;
-            p->ops[k].ref_pos = 0;
-        }
+        reset_ops(p);
         event_push(p->arrival, EV_ARRIVAL, p->pid);
     }
 }
@@ -128,6 +146,24 @@ void kernel_abort(pcb_t *p)
     for (int i = 0; i < nres; i++) res_grant_waiters(&resources[i]);
 }
 
+/* Start a killed process again from its first op (D-21). kernel_abort() has
+ * already taken back everything it had. It arrives at the next tick, so the
+ * processes that its resources woke up are ahead of it. cpu_time starts again
+ * at 0; the lost ticks are in lost_work. Arrival, first run, waiting and
+ * blocked time are kept, so the turnaround includes the failed attempt. */
+void kernel_restart(pcb_t *p)
+{
+    finished--;
+    aborted--;
+    p->reruns++;
+    reset_ops(p);
+    p->cpu_time = 0;
+    p->quantum_used = 0;
+    p->level = 0;
+    proc_set_state(p, P_NEW, W_NONE);
+    event_push(now + 1, EV_ARRIVAL, p->pid);
+}
+
 static void submit_file_io(pcb_t *p)
 {
     disk_submit((dreq_t){ .type = DR_FILEIO, .pid = p->pid,
@@ -146,7 +182,7 @@ void kernel_advance(pcb_t *p)
         case OP_CPU:
             if (p == continuing) {           /* stays on the CPU */
                 proc_set_state(p, P_RUNNING, W_NONE);
-                running = p;
+                running[continuing_cpu] = p;
                 trace("P%d continues with its next cpu burst", p->pid);
             } else {
                 kernel_make_ready(p);
@@ -239,22 +275,33 @@ static void wake_frame_waiters(void)
     }
 }
 
-static void dispatch(pcb_t *p)
+static void dispatch(int cpu, pcb_t *p)
 {
-    running = p;
+    running[cpu] = p;
     proc_set_state(p, P_RUNNING, W_NONE);
     p->dispatches++;
     if (p->first_run < 0) p->first_run = now;
-    if (p->pid != last_pid_on_cpu) { ctx_switches++; last_pid_on_cpu = p->pid; }
+    if (p->pid != last_pid_on_cpu[cpu]) { ctx_switches++; last_pid_on_cpu[cpu] = p->pid; }
     sched->on_dispatch(p);
+    if (cfg.cpus > 1) trace("CPU %d:", cpu);
     trace("dispatch P%d (%s), burst remaining %d", p->pid, p->name, proc_burst_remaining(p));
 }
 
-static void execute_tick(void)
-{
-    if (!running) { cpu_idle_ticks++; gantt_record(0); return; }
+/* Is this CPU taken by a deadlock check in this tick? Its process, if any,
+ * keeps the CPU and its quantum, but does not run. */
+static bool cpu_checking(int cpu) { return cpu == 0 && checking > 0; }
 
-    pcb_t *p = running;
+static void execute_tick(int cpu)
+{
+    if (cpu_checking(cpu)) {
+        checking--;
+        cpu_kernel_ticks++;
+        gantt_record(cpu, -1);
+        return;
+    }
+    if (!running[cpu]) { cpu_idle_ticks++; gantt_record(cpu, 0); return; }
+
+    pcb_t *p = running[cpu];
     op_t  *op = proc_cur_op(p);
     if (!op || op->type != OP_CPU) die("P%d is RUNNING without a CPU op", p->pid);
 
@@ -263,23 +310,23 @@ static void execute_tick(void)
         /* Every frame is reserved, so nothing can be evicted. The
          * kernel spends the tick on the fault and the process waits. */
         cpu_kernel_ticks++;
-        gantt_record(-1);
+        gantt_record(cpu, -1);
         frame_waits++;
         trace("P%d page %d FAULT: no frame available, P%d waits", p->pid, page, p->pid);
         proc_set_state(p, P_WAITING, W_PAGE);
         q_push(&frame_waiters, p);
-        running = NULL;
+        running[cpu] = NULL;
         return;
     }
     if (cfg.paging && mem_access(p, page, &frame) == MEM_FAULT) {
         /* The kernel spends this tick on the fault. */
         fault_start[p->pid] = now;
         cpu_kernel_ticks++;
-        gantt_record(-1);
+        gantt_record(cpu, -1);
         proc_set_state(p, P_WAITING, W_PAGE);
         disk_submit((dreq_t){ .type = DR_PAGEIN, .pid = p->pid, .page = page, .frame = frame,
                               .cylinder = (p->pid * 31 + page * 17) % cfg.cylinders });
-        running = NULL;
+        running[cpu] = NULL;
         return;
     }
 
@@ -287,14 +334,15 @@ static void execute_tick(void)
     op->remaining--;
     p->cpu_time++;
     cpu_busy_ticks++;
-    gantt_record(p->pid);
+    gantt_record(cpu, p->pid);
     sched->on_tick(p);
 
     if (op->remaining == 0) {
         trace("P%d finished cpu burst", p->pid);
-        running = NULL;
+        running[cpu] = NULL;
         executing = true;
         continuing = p;
+        continuing_cpu = cpu;
         kernel_advance(p);
         continuing = NULL;
         executing = false;
@@ -317,22 +365,28 @@ void kernel_run(void)
         wake_frame_waiters();
         disk_kick();          /* after all the events, so they all compete */
 
-        if (running && sched->should_preempt(running)) {
-            trace("preempt P%d", running->pid);
-            kernel_make_ready(running);
-            running = NULL;
+        for (int c = 0; c < cfg.cpus; c++) {
+            pcb_t *p = running[c];
+            if (p && !cpu_checking(c) && sched->should_preempt(p)) {
+                trace("preempt P%d", p->pid);
+                kernel_make_ready(p);
+                running[c] = NULL;
+            }
         }
-        if (!running) {
+        for (int c = 0; c < cfg.cpus; c++) {
+            if (running[c] || cpu_checking(c)) continue;
             pcb_t *next = sched->pick();
-            if (next) dispatch(next);
+            if (next) dispatch(c, next);
         }
 
         account();
-        execute_tick();
+        for (int c = 0; c < cfg.cpus; c++) execute_tick(c);
         disk_kick();          /* requests made during this tick */
 
-        if (cfg.deadlock_interval > 0 && now > 0 && now % cfg.deadlock_interval == 0)
+        if (cfg.deadlock_interval > 0 && now > 0 && now % cfg.deadlock_interval == 0) {
             deadlock_check();
+            checking = cfg.check_cost;
+        }
         now++;
     }
     if (finished < nprocs)

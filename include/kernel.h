@@ -12,6 +12,8 @@
  * kernel_abort(p)        kill p to break a deadlock (p must be blocked on a
  *                        semaphore or resource). Use it in deadlock_check()
  *                        if you recover by killing a victim.
+ * kernel_restart(p)      after kernel_abort(p): p arrives again on the next
+ *                        tick and starts from its first operation (D-21).
  */
 #ifndef OSSIM_KERNEL_H
 #define OSSIM_KERNEL_H
@@ -23,12 +25,13 @@ void kernel_make_ready(pcb_t *p);
 void kernel_advance(pcb_t *p);
 void kernel_run(void);
 void kernel_abort(pcb_t *p);
+void kernel_restart(pcb_t *p);
 
 /* For metrics.c and the trace. Do not change these from outside kernel.c. */
-extern pcb_t *running;
+extern pcb_t *running[MAX_CPUS];         /* NULL = that CPU is free */
 extern long   ctx_switches;
 extern tick_t cpu_busy_ticks, cpu_idle_ticks, cpu_kernel_ticks;
-extern int    gantt_pid_at(tick_t t);   /* pid, 0 = idle, -1 = page fault (kernel) */
+extern int    gantt_pid_at(int cpu, tick_t t);   /* pid, 0 = idle, -1 = page fault (kernel) */
 extern long   frame_waits;              /* faults that had to wait for a frame */
 extern long   fault_service_total;      /* sum of (page-in done - fault) */
 extern long   faults_served;

@@ -307,6 +307,61 @@ only the occurrence of I/O varies within a seed. Use the same CSV for
 both panels, with one standard error across seeds (Lecture 4, slides
 50 and 53 cover controlled comparisons and seeded simulation).
 
+## D-21: Killed victims can run again
+Date: 2026-12-31 · Decided by: B · Status: proposed, A review pending
+Context: D-12 left restart as a stretch goal. After the presentation we want
+every process to finish.
+Decision: `--rerun` (needs `--recover`). `kernel_abort()` stays as it is; then
+`kernel_restart()` resets the operations and the victim arrives again at the
+next tick, behind the processes it unblocked. Its cpu_time starts again at 0
+and the lost ticks go to lost_work, so cpu_busy = sum of cpu_time + lost_work.
+Arrival, first run and waiting time are kept, so turnaround includes the
+failed attempt. The summary gets `reruns= max_reruns=`; `kills=` now counts
+every kill (the same as `aborted=` without the option).
+Workloads with semaphores are refused: a `signal` that already woke another
+process cannot be taken back.
+Limit: nothing stops a process from being chosen again and again. max-held
+can starve this way (docs/checks/multicpu.md, section 8).
+Files: src/kernel.c, src/sync.c, src/metrics.c, src/main.c and headers.
+
+## D-22: Several CPUs with one ready queue
+Date: 2026-12-31 · Decided by: B · Status: proposed, A review pending
+Context: the instructors asked whether the detection interval matters with
+two or more CPUs.
+Options: one ready queue per CPU (needs load balancing) or one shared queue.
+Decision: `--cpus N`, 1 to 16, one shared ready queue. In each tick the kernel
+first asks should_preempt() for every CPU, then fills the free CPUs with
+pick(), lowest number first, so SRTF and PRIO run the N best processes.
+CPUs then run their tick in number order; an acquire at the end of a tick is
+served in that order too. Moving to another CPU is free. Utilization is over
+ticks x N. MLFQ remembers per process whether its quantum ended, because
+several can end in one tick.
+Why: the scheduler interface stays the same, so all six policies work. With
+one CPU the output is unchanged.
+Files: src/kernel.c, src/sched.c (MLFQ), src/metrics.c, src/main.c, headers.
+
+## D-23: A deadlock check can cost time
+Date: 2026-12-31 · Decided by: B · Status: proposed, A review pending
+Context: checks were free, so checking every tick always looked best.
+Decision: `--check-cost C`: every check takes the next C ticks of CPU 0, counted
+as cpu_kernel. The victim is killed at once; the cost comes after. The process
+on CPU 0 keeps its CPU and quantum but does not run. C must be smaller than
+the interval. The cost is the same for every check, also when nobody waits.
+Why: a fixed cost is the simplest model that shows the trade-off. The size of
+C is our assumption, not a measurement.
+Files: src/kernel.c, src/main.c, include/sim.h.
+
+## D-24: Workloads with repeated deadlocks
+Date: 2026-12-31 · Decided by: B · Status: proposed, A review pending
+Context: a ring (D-19) deadlocks once per run, which cannot show reruns or the
+cost of frequent checks.
+Decision: `--resource-pattern random --rounds R` in gen/gen.py. Every process does
+R rounds: cpu, take a random resource, cpu, take a second one, cpu, release
+both. Resources have 1 to 3 instances and a request takes all of them, so
+processes hold different amounts. The other patterns give the same files as
+before.
+Files: gen/gen.py, tests/multicpu.py, tools/exp3_cpus.sh, tools/plot_cpus.py.
+
 ## Open questions
 
 - **Q-4: Generator language.** Implemented in Python 3 using the standard

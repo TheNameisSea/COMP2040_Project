@@ -1,0 +1,16 @@
+# Four equal jobs for MLFQ on two CPUs. Two of them use up their quantum in
+# the same tick, on different CPUs, and both must give way. Worked out on
+# paper in docs/checks/multicpu.md:
+#   ./ossim workloads/mlfq_2cpu.txt --sched mlfq --quantum 2 --cpus 2 --no-paging --gantt
+process P1 arrive=0 pages=1
+    cpu 4
+end
+process P2 arrive=0 pages=1
+    cpu 4
+end
+process P3 arrive=0 pages=1
+    cpu 4
+end
+process P4 arrive=0 pages=1
+    cpu 4
+end

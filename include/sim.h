@@ -14,6 +14,7 @@
 #include <stdlib.h>
 
 #define MAX_PROCS      64      /* processes in a workload */
+#define MAX_CPUS       16
 #define MAX_OPS        128     /* operations per process */
 #define MAX_REFS       512     /* page references in one cpu op */
 #define MAX_NAME       32      /* length of process, semaphore and resource names */
@@ -43,6 +44,9 @@ typedef struct config {
     tick_t      max_ticks;       /* stop after this many ticks */
     int         deadlock_interval; /* call deadlock_check() every N ticks, 0 = never */
     const char *recover_name;    /* --recover min-work|max-held, NULL = only report (theme 8) */
+    bool        rerun;           /* --rerun: a killed victim starts again (D-21) */
+    int         cpus;            /* --cpus, all fed from one ready queue (D-22) */
+    int         check_cost;      /* --check-cost: ticks of CPU 0 per deadlock check (D-23) */
     bool        paging;          /* false: every reference is a hit */
     bool        trace;           /* --trace */
     bool        gantt;           /* --gantt */

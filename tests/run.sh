@@ -282,6 +282,29 @@ check "Textbook, every 7: delay 5, max-held still loses 5" \
       "$BIN workloads/recover_textbook.txt --sched fcfs --no-paging --deadlock-every 7 --recover max-held" \
       "deadlocks=1 kills=1 lost_work=5 avg_detect_delay=5.00"
 
+# --- rerun, several CPUs, check cost (D-21 to D-23), hand-computed in docs/checks/multicpu.md
+mc="$BIN workloads/deadlock.txt --sched rr --quantum 2 --no-paging --max-ticks 300 --deadlock-every 5 --recover min-work"
+check "Rerun: B starts again, all three finish" "$mc --rerun" "finished=3/3 aborted=0"
+check "Rerun: turnaround counts from the first arrival (18, 23, 15)" "$mc --rerun" "avg_turnaround=18.67"
+check "Rerun: lost ticks stay in cpu_busy" "$mc --rerun" "cpu_busy=23 cpu_idle=1 cpu_kernel=0"
+check "Rerun: one kill, one rerun" "$mc --rerun" "reruns=1 max_reruns=1"
+check_no "Rerun off: no rerun line" "$mc" "reruns="
+check "2 CPUs, FCFS basic.txt: avg turnaround 11.00, waiting 1.00" \
+      "$BIN workloads/basic.txt --cpus 2 --no-paging" "avg_turnaround=11.00 avg_waiting=1.00"
+check "2 CPUs, FCFS basic.txt: 30 of 48 CPU ticks busy" \
+      "$BIN workloads/basic.txt --cpus 2 --no-paging" "utilization=62.50%"
+check "2 CPUs, MLFQ: two quanta end in the same tick" \
+      "$BIN workloads/mlfq_2cpu.txt --sched mlfq --quantum 2 --cpus 2 --no-paging" \
+      "avg_turnaround=7.00 avg_waiting=3.00 avg_response=1.00"
+check "2 CPUs, deadlock.txt: forms at 6, delay 4, lost 4" \
+      "$mc --cpus 2" "deadlocks=1 kills=1 lost_work=4 avg_detect_delay=4.00"
+check "2 CPUs, deadlock.txt: avg turnaround 10.50" "$mc --cpus 2" "avg_turnaround=10.50"
+check "2 CPUs, deadlock.txt with rerun: avg turnaround 12.67" "$mc --cpus 2 --rerun" "avg_turnaround=12.67"
+check "Check cost 1: three checks take 3 ticks" "$mc --check-cost 1" "cpu_busy=17 cpu_idle=0 cpu_kernel=3"
+check "Check cost 1: forms at 14, delay 1" "$mc --check-cost 1" "lost_work=4 avg_detect_delay=1.00"
+check "Six schedulers on 1 to 5 CPUs: every CPU tick counted, reruns finish" \
+      "python3 tests/multicpu.py" "multi-CPU checks passed"
+
 # --- experiment runner (tools/run_exp.py): the same deadlock.txt values as above
 rx="python3 tools/run_exp.py --workload workloads/deadlock.txt --base=--no-paging --vary sched=rr --vary quantum=2 --vary deadlock-every=5"
 check "Runner: min-work row has deadlocks 1, kills 1, lost 4, delay 3" \

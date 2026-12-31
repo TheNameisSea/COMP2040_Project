@@ -16,6 +16,7 @@
 #include "disk.h"
 #include "workload.h"
 #include "metrics.h"
+#include "sync.h"
 
 static void usage(void)
 {
@@ -34,11 +35,14 @@ static void usage(void)
            "  --max-ticks N       stop after N ticks                        (default %d)\n"
            "  --deadlock-every N  run deadlock_check() every N ticks        (default 0=off)\n"
            "  --recover POLICY    kill deadlock victims: min-work | max-held (default off)\n"
+           "  --rerun             start killed victims again (needs --recover)\n"
+           "  --cpus N            CPUs sharing one ready queue, 1..%d       (default 1)\n"
+           "  --check-cost N      CPU 0 ticks used by each deadlock check  (default 0)\n"
            "  --no-paging         disable demand paging (no page faults)\n"
            "  --trace             print every state change\n"
            "  --gantt             print the compressed CPU timeline\n"
            "  --csv PATH          per-process metrics as CSV ('-' = stdout)\n",
-           MAX_TICKS_DEF);
+           MAX_TICKS_DEF, MAX_CPUS);
 }
 
 static int need_int(int argc, char **argv, int *i)
@@ -66,6 +70,7 @@ int main(int argc, char **argv)
         .disk_name = "fcfs", .cylinders = 200, .head = 0, .direction = +1,
         .seek_cost = 1, .seek_speed = 10, .transfer_cost = 1,
         .max_ticks = MAX_TICKS_DEF, .deadlock_interval = 0, .recover_name = NULL,
+        .rerun = false, .cpus = 1, .check_cost = 0,
         .paging = true, .trace = false, .gantt = false, .csv_path = NULL,
     };
 
@@ -91,6 +96,9 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--max-ticks"))      cfg.max_ticks = need_int(argc, argv, &i);
         else if (!strcmp(a, "--deadlock-every")) cfg.deadlock_interval = need_int(argc, argv, &i);
         else if (!strcmp(a, "--recover"))        cfg.recover_name = need_str(argc, argv, &i);
+        else if (!strcmp(a, "--rerun"))          cfg.rerun = true;
+        else if (!strcmp(a, "--cpus"))           cfg.cpus = need_int(argc, argv, &i);
+        else if (!strcmp(a, "--check-cost"))     cfg.check_cost = need_int(argc, argv, &i);
         else if (!strcmp(a, "--no-paging"))      cfg.paging = false;
         else if (!strcmp(a, "--trace"))          cfg.trace = true;
         else if (!strcmp(a, "--gantt"))          cfg.gantt = true;
@@ -107,8 +115,15 @@ int main(int argc, char **argv)
             die("unknown recovery policy '%s' (min-work, max-held)", cfg.recover_name);
         if (cfg.deadlock_interval <= 0) die("--recover needs --deadlock-every N");
     }
+    if (cfg.rerun && !cfg.recover_name) die("--rerun needs --recover POLICY");
+    if (cfg.cpus < 1 || cfg.cpus > MAX_CPUS) die("--cpus must be in 1..%d", MAX_CPUS);
+    if (cfg.check_cost < 0) die("--check-cost must be >= 0");
+    if (cfg.check_cost > 0 && cfg.check_cost >= cfg.deadlock_interval)
+        die("--check-cost must be smaller than --deadlock-every, or CPU 0 never runs a process");
 
     workload_load(cfg.workload_path);
+    if (cfg.rerun && nsems > 0)
+        die("--rerun does not work with semaphores: a signal cannot be taken back");
     event_init();
     sched_select(cfg.sched_name);
     mem_select_replacer(cfg.replace_name);

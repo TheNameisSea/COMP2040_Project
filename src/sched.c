@@ -132,8 +132,8 @@ static scheduler_t sched_prio = {
 #define MLFQ_BOOST  20
 
 static queue_t mlfq_q[MLFQ_LEVELS];
-static pcb_t  *mlfq_expired;      /* demoted in the last tick, still on the CPU */
-static tick_t  mlfq_boosted;      /* last tick a boost was done */
+static bool    mlfq_expired[MAX_PROCS + 1];  /* by pid: demoted in its last tick on a CPU */
+static tick_t  mlfq_boosts;       /* boosts done so far, one per MLFQ_BOOST ticks */
 
 static int mlfq_quantum(const pcb_t *p) { return cfg.quantum << p->level; }
 
@@ -145,26 +145,28 @@ static bool mlfq_ready_at(int level)
     return false;
 }
 
-/* No hook runs every tick, but every tick calls should_preempt (CPU busy)
- * or pick (CPU free), so both start with this. It boosts once per tick. */
+/* No hook runs every tick, but a CPU that is not busy with a deadlock check
+ * calls should_preempt (busy) or pick (free), so both start with this. If a
+ * check (--check-cost) covers a boost tick, the boost comes right after. */
 static void mlfq_boost(void)
 {
-    if (now == 0 || now % MLFQ_BOOST != 0 || mlfq_boosted == now) return;
-    mlfq_boosted = now;
+    if (now / MLFQ_BOOST == mlfq_boosts) return;
+    mlfq_boosts = now / MLFQ_BOOST;
     for (int l = 1; l < MLFQ_LEVELS; l++)          /* keep their order */
         while (!q_empty(&mlfq_q[l])) q_push(&mlfq_q[0], q_pop(&mlfq_q[l]));
     for (int i = 0; i < nprocs; i++)               /* also blocked and running */
         if (procs[i].state != P_TERMINATED) procs[i].level = 0;
-    if (running) running->quantum_used = 0;
-    mlfq_expired = NULL;
+    for (int c = 0; c < cfg.cpus; c++)
+        if (running[c]) running[c]->quantum_used = 0;
+    memset(mlfq_expired, 0, sizeof(mlfq_expired));
     trace("MLFQ boost: every process back to level 0");
 }
 
 static void mlfq_init(void)
 {
     for (int l = 0; l < MLFQ_LEVELS; l++) q_init(&mlfq_q[l]);
-    mlfq_expired = NULL;
-    mlfq_boosted = -1;
+    memset(mlfq_expired, 0, sizeof(mlfq_expired));
+    mlfq_boosts = 0;
 }
 
 static void mlfq_enqueue(pcb_t *p) { q_push(&mlfq_q[p->level], p); }
@@ -177,14 +179,14 @@ static pcb_t *mlfq_pick(void)
     return NULL;
 }
 
-static void mlfq_on_dispatch(pcb_t *p) { p->quantum_used = 0; mlfq_expired = NULL; }
+static void mlfq_on_dispatch(pcb_t *p) { p->quantum_used = 0; mlfq_expired[p->pid] = false; }
 
 static void mlfq_on_tick(pcb_t *r)
 {
     if (++r->quantum_used < mlfq_quantum(r)) return;
     if (r->level < MLFQ_LEVELS - 1) r->level++;
     r->quantum_used = 0;
-    mlfq_expired = r;
+    mlfq_expired[r->pid] = true;
     trace("MLFQ P%d used its quantum, now level %d", r->pid, r->level);
 }
 
@@ -194,8 +196,8 @@ static void mlfq_on_tick(pcb_t *r)
 static bool mlfq_should_preempt(pcb_t *r)
 {
     mlfq_boost();
-    if (r == mlfq_expired) {
-        mlfq_expired = NULL;
+    if (mlfq_expired[r->pid]) {
+        mlfq_expired[r->pid] = false;
         return mlfq_ready_at(r->level);
     }
     return r->level > 0 && mlfq_ready_at(r->level - 1);
