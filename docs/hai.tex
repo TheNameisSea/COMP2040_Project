@@ -15,8 +15,8 @@ or higher.
 
 The kernel calls \texttt{should\_preempt} when a process is running and
 \texttt{pick} when the CPU is free, so either one can be the first call
-of a boost tick. Both call the same boost function, which remembers the
-last boosted tick and runs once. It appends levels 1 and 2 to level 0 in
+of a boost tick. Both call the same boost function, which counts the
+boosts already done and so runs once. It appends levels 1 and 2 to level 0 in
 order and resets the level of every live process, including blocked ones.
 
 \subsection{Deadlock detection}
@@ -266,8 +266,71 @@ ring under either policy, so the extra instances freed by
 \texttt{max-held} saved no further kills. We would choose
 \texttt{min-work} for workloads like these.
 
-\textbf{Limits.} Each run has one ring and one deadlock, and in the
-generated workloads all processes arrive at tick 0. With several
-overlapping deadlocks, \texttt{max-held} might need fewer kills. The
-simulator also charges no time for a check, so our results show no cost
-for \(k=1\). A real kernel would pay for every check.
+\textbf{Limits.} Each run has one ring and one deadlock, there is one
+CPU, and a check costs no time. The next section removes these limits.
+
+\subsection{More CPUs, reruns and checks that cost time}
+
+After our presentation we were asked whether the interval matters with
+more than one CPU. We added three options. \texttt{--cpus N} lets \(N\)
+CPUs share one ready queue. \texttt{--rerun} starts a killed process
+again from its first operation, and its turnaround still counts from
+its first arrival. \texttt{--check-cost C} makes each check take \(C\)
+ticks of CPU~0. With the default settings the output is unchanged. We
+checked small cases of each option by hand.
+
+\textbf{One deadlock.} We repeated the generated rings on 1, 2, 4 and 8
+CPUs, with arrivals shifted per seed so that deadlocks form at different
+distances from a check. Checks were free and victims did not rerun.
+Going from \(k=1\) to \(k=30\) raises the mean turnaround by 1.4\% on one
+CPU, 11.9\% on two, 32.9\% on four and 36.4\% on eight
+(Figure~\ref{fig:hai-ring}). One CPU has other processes to run while
+the deadlock waits. With more CPUs that work runs out and they stand
+idle. Four of the seven processes that finish were stuck, so if
+the CPUs have nothing else to do, the mean should grow by \(4/7\) of the
+delay. On four and eight CPUs it does: \(15.65\cdot 4/7=8.94\) and \(14.20\cdot 4/7=8.11\) ticks,
+as measured. The lost work is the same as on one CPU.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.5\linewidth]{figures/exp3_cpus_ring.png}
+\caption{Increase in mean turnaround over a check every tick, 60 rings,
+\texttt{min-work}. Bars show one standard error of the paired
+difference.}
+\label{fig:hai-ring}
+\end{figure}
+
+\textbf{Repeated deadlocks.} In a second set, eight processes each take
+five random pairs of resources, one pair after another, and victims
+rerun. We used 200 seeds and about 20 processes were killed per run. If
+a check is free, checking most often is best. If a check takes one
+tick, there is a best interval (Figure~\ref{fig:hai-interval}). Checking
+too often uses up CPU time, and checking too rarely leaves CPUs idle.
+Intervals of 10 to 20 ticks were about equally good on one CPU, 5 to 10
+on two, and 3 to 5 on four. So with more CPUs we should check more
+often.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.98\linewidth]{figures/exp3_cpus_interval.png}
+\caption{Mean turnaround with repeated deadlocks and reruns, 200
+workloads, \texttt{min-work}. Bars show one standard error of the paired
+difference from the best interval.}
+\label{fig:hai-interval}
+\end{figure}
+
+\textbf{Victim choice.} We expected \texttt{max-held} to need fewer kills
+because it frees more. It did not: on one CPU with free checks it made
+21.5 kills per run against 19.6, and lost 400 ticks of work against 205.
+In 92 of its 5,400 runs with free checks, some processes had still not
+finished after 50,000 ticks. It ignores how much work a process has
+done, so it can kill the same ones repeatedly before they finish. These
+runs are left out of the means above, which favours \texttt{max-held}.
+\texttt{min-work} finished every run, but we have not proved that it
+always does.
+
+\textbf{Limits.} The cost of one tick is our assumption, so the best
+intervals hold for these workloads only. Moving a process to another CPU
+is free, and a rerun always starts from the beginning. \texttt{--rerun}
+refuses workloads with semaphores, because a signal that already woke
+another process cannot be taken back.
