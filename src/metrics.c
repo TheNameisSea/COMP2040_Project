@@ -7,12 +7,14 @@
 #include "sched.h"
 #include "sync.h"
 
-void metrics_print_gantt(void)
+static void print_timeline(int cpu)
 {
-    printf("\nCPU timeline (pid, 0 = idle, K = kernel/page-fault handling):\n  ");
-    int cur = gantt_pid_at(0); tick_t start = 0;
+    if (cfg.cpus == 1) printf("\nCPU timeline");
+    else               printf("\nCPU %d timeline", cpu);
+    printf(" (pid, 0 = idle, K = kernel/page-fault handling):\n  ");
+    int cur = gantt_pid_at(cpu, 0); tick_t start = 0;
     for (tick_t t = 1; t <= now; t++) {
-        int pid = (t < now) ? gantt_pid_at(t) : -999;
+        int pid = (t < now) ? gantt_pid_at(cpu, t) : -999;
         if (pid != cur) {
             if (cur == -1)     printf("[%ld-%ld] K | ", start, t - 1);
             else if (cur == 0) printf("[%ld-%ld] idle | ", start, t - 1);
@@ -21,6 +23,11 @@ void metrics_print_gantt(void)
         }
     }
     printf("\n");
+}
+
+void metrics_print_gantt(void)
+{
+    for (int c = 0; c < cfg.cpus; c++) print_timeline(c);
 }
 
 void metrics_report(void)
@@ -50,7 +57,7 @@ void metrics_report(void)
     }
     if (cfg.gantt) metrics_print_gantt();
 
-    double util = now ? 100.0 * cpu_busy_ticks / now : 0;
+    double util = now ? 100.0 * cpu_busy_ticks / now / cfg.cpus : 0;
     printf("\nsummary\n");
     printf("  ticks=%ld finished=%d/%d aborted=%d\n", now, done, nprocs, aborted);
     printf("  cpu_busy=%ld cpu_idle=%ld cpu_kernel=%ld utilization=%.2f%%\n",
@@ -76,8 +83,16 @@ void metrics_report(void)
            faults_served ? (double)fault_service_total / faults_served : 0);
     if (cfg.recover_name)
         printf("  deadlocks=%d kills=%d lost_work=%ld avg_detect_delay=%.2f recover=%s\n",
-               dl_found, aborted, dl_lost_work,
+               dl_found, dl_kills, dl_lost_work,
                dl_found ? (double)dl_delay_total / dl_found : 0, cfg.recover_name);
+    if (cfg.rerun) {
+        int total = 0, most = 0;
+        for (int i = 0; i < nprocs; i++) {
+            total += procs[i].reruns;
+            if (procs[i].reruns > most) most = procs[i].reruns;
+        }
+        printf("  reruns=%d max_reruns=%d\n", total, most);
+    }
 }
 
 void metrics_write_csv(const char *path)

@@ -19,11 +19,13 @@ LIMITS = {
     "quantum": (1, 10000), "frames": (1, 4096), "head": (0, 99999),
     "cylinders": (1, 100000), "seek-speed": (1, 10000), "seek-cost": (0, 10000),
     "transfer-cost": (0, 10000), "max-ticks": (1, 20000), "deadlock-every": (0, 20000),
+    "cpus": (1, 16), "check-cost": (0, 1000),
 }
 DEFAULTS = dict(sched="rr", quantum=4, paging=False, frames=3, replace="fifo",
                 disk="fcfs", head=0, cylinders=200, direction="up", recover="off")
 DEFAULTS.update({"seek-speed": 10, "seek-cost": 1, "transfer-cost": 1,
-                 "deadlock-every": 0, "max-ticks": 5000})
+                 "deadlock-every": 0, "max-ticks": 5000,
+                 "cpus": 1, "rerun": False, "check-cost": 0})
 
 
 def number(value, lo, hi, name):
@@ -57,6 +59,12 @@ def config_for(options):
         number(cfg[key], *limits, key)
     if type(cfg["paging"]) is not bool:
         raise ValueError("Paging must be on or off.")
+    if type(cfg["rerun"]) is not bool:
+        raise ValueError("Rerun must be on or off.")
+    if cfg["rerun"] and cfg["recover"] == "off":
+        raise ValueError("Choose Min-work or Max-held to rerun victims.")
+    if cfg["check-cost"] and cfg["check-cost"] >= cfg["deadlock-every"]:
+        raise ValueError("A check must cost fewer ticks than the detection interval.")
     if cfg["head"] >= cfg["cylinders"]:
         raise ValueError("Starting head must be inside the disk.")
     if cfg["recover"] != "off" and not cfg["deadlock-every"]:
@@ -84,6 +92,9 @@ def simulate(data, trace=True):
             if key == "paging":
                 if not value:
                     args.append("--no-paging")
+            elif key == "rerun":
+                if value:
+                    args.append("--rerun")
             elif value != "off":
                 args.extend(["--" + key, str(value)])
         if trace:
@@ -109,8 +120,11 @@ def simulate(data, trace=True):
             events.append([int(match[1]), match[2]])
         elif special:
             events.append([int(special[1]), line])
-    spans = [[int(a), int(b) + 1, key] for a, b, key in
-             re.findall(r"\[(\d+)-(\d+)\] (P\d+|idle|K) \|", raw)]
+    # One timeline per CPU. With several CPUs a span also carries its CPU.
+    spans = []
+    for cpu, text in enumerate(re.split(r"^CPU(?: \d+)? timeline", raw, flags=re.M)[1:]):
+        for a, b, key in re.findall(r"\[(\d+)-(\d+)\] (P\d+|idle|K) \|", text):
+            spans.append([int(a), int(b) + 1, key] + (["", cpu] if cfg["cpus"] > 1 else []))
     # The simulator prints process names verbatim even if they contain commas.
     fields, *records = ("pid,name," + rows).splitlines()
     procs = []
@@ -124,7 +138,7 @@ def simulate(data, trace=True):
 
 
 GEN_LIMITS = {"procs": (1, 64), "seed": (0, 99999999), "arrive-max": (0, 10000),
-              "pages": (1, 1024), "resources": (0, 32), "burst": (1, 512),
+              "pages": (1, 1024), "resources": (0, 32), "rounds": (1, 18), "burst": (1, 512),
               "bursts": (1, 128), "io-len": (1, 10000)}
 
 
@@ -139,7 +153,7 @@ def generate(data):
         if type(value) not in (float, int) or not 0 <= value <= 1:
             raise ValueError(f"{key} must be between 0 and 1.")
         args.extend(["--" + key, str(value)])
-    for key, choices in [("disk-pattern", ("local", "random")), ("resource-pattern", ("ordered", "cycle"))]:
+    for key, choices in [("disk-pattern", ("local", "random")), ("resource-pattern", ("ordered", "cycle", "random"))]:
         if key == "resource-pattern" and not data["resources"]:
             continue
         if data.get(key) not in choices:

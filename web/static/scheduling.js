@@ -32,7 +32,9 @@ export function levelHistory(run, s) {
     .map((e) => {
       const label = e.boost
         ? 'Boost all → L0'
-        : `P${e.pid} · ${e.from === e.to ? 'L2 renewed' : `L${e.from} → L${e.to}`}`
+        : e.rerun
+          ? `P${e.pid} · starts again at L0`
+          : `P${e.pid} · ${e.from === e.to ? 'L2 renewed' : `L${e.from} → L${e.to}`}`
       return `<button data-tick="${e.t}" class="${e.t === s.tick ? 'now' : ''}">t=${e.t} · ${label}</button>`
     })
   return `<div class="level-key">${[0, 1, 2].map((l) => `<span class="level-${l}">L${l} · q${q << l}</span>`).join('')}<span>Boost every 20 ticks</span></div>

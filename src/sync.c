@@ -207,7 +207,7 @@ static pcb_t *choose_victim(const bool stuck[])
     return best;
 }
 
-int  dl_found = 0;
+int  dl_found = 0, dl_kills = 0;
 long dl_lost_work = 0, dl_delay_total = 0;
 
 void deadlock_check(void)
@@ -241,8 +241,10 @@ void deadlock_check(void)
         pcb_t *v = choose_victim(stuck);
         printf("RECOVER t=%ld kill P%d (%s) policy=%s cpu=%ld\n",
                now, v->pid, v->name, cfg.recover_name, v->cpu_time);
+        dl_kills++;
         dl_lost_work += v->cpu_time;
         kernel_abort(v);
+        if (cfg.rerun) kernel_restart(v);
         any = find_deadlock(stuck);
     }
 }

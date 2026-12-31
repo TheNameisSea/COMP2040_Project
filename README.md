@@ -73,6 +73,23 @@ python3 gen/gen.py --seed 5 --procs 6 --resources 4 --resource-pattern cycle \
 ./ossim /tmp/resources.txt --no-paging --sched rr --quantum 4 --deadlock-every 5 --recover min-work
 ```
 
+Use `--resource-pattern random --rounds R` for workloads that deadlock many
+times. Every process then takes a random pair of resources in each round.
+
+### Reruns, several CPUs and the cost of a check
+
+```sh
+./ossim workloads/deadlock.txt --sched rr --quantum 2 --no-paging \
+  --deadlock-every 5 --recover min-work --rerun --cpus 2 --check-cost 1 --gantt
+```
+
+`--rerun` starts killed victims again, `--cpus N` runs up to 16 CPUs from one
+ready queue, and `--check-cost N` makes every deadlock check use N ticks of
+CPU 0. All three are off by default. See D-21 to D-23 in DECISION.md.
+
+`sh tools/exp3_cpus.sh` and then `python3 tools/plot_cpus.py` repeat the
+experiment on several CPUs.
+
 ### Experiment 1
 
 After `make`, run `sh tools/exp1.sh` from the project root. The script

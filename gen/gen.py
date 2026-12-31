@@ -25,8 +25,11 @@ def options():
                         help="uniform cylinders 0..199, or within 5 of the previous request")
     parser.add_argument("--resources", type=int, default=0, metavar="N",
                         help="first N processes share N resources (0 disables, otherwise 2..32)")
-    parser.add_argument("--resource-pattern", choices=("cycle", "ordered"),
-                        help="request the next resource cyclically (default) or in ascending order")
+    parser.add_argument("--resource-pattern", choices=("cycle", "ordered", "random"),
+                        help="request the next resource cyclically (default), in ascending order, "
+                             "or a random pair in each of --rounds rounds (every process)")
+    parser.add_argument("--rounds", type=int, default=5,
+                        help="rounds per process with --resource-pattern random (default 5)")
     args = parser.parse_args()
 
     if not 1 <= args.procs <= 64:
@@ -47,8 +50,13 @@ def options():
     for name in ("io", "disk", "locality"):
         if not 0 <= getattr(args, name) <= 1:
             parser.error(f"--{name} must be in 0..1")
+    if args.rounds < 1:
+        parser.error("--rounds must be at least 1")
     max_ops = args.bursts[1] * (1 + (args.io > 0) + (args.disk > 0))
-    if args.resources:
+    if args.resource_pattern == "random":
+        # Three CPU bursts, two acquisitions and two releases per round.
+        max_ops = args.rounds * (7 + (args.io > 0) + (args.disk > 0))
+    elif args.resources:
         max_ops += 4  # Two acquisitions and their matching releases.
     if max_ops > 128:
         parser.error("these settings can exceed 128 ops per process")
@@ -75,6 +83,17 @@ def resource_claims(args):
     return pairs
 
 
+def random_claims(args):
+    """Declare resources of 1..3 instances. For each process, choose the two
+    different resources of every round. A request takes all instances."""
+    rng = random.Random(f"{args.seed}:resources")
+    names = [f"R{i} {rng.randint(1, 3)}" for i in range(1, args.resources + 1)]
+    for name in names:
+        print(f"resource {name}")
+    return {pid: [rng.sample(names, 2) for _ in range(args.rounds)]
+            for pid in range(1, args.procs + 1)}
+
+
 def main():
     args = options()
     structure = random.Random(args.seed)
@@ -87,7 +106,8 @@ def main():
     cylinder = disk.randrange(200)
     window = min(3, args.pages)
 
-    claims = resource_claims(args)
+    rounds = random_claims(args) if args.resource_pattern == "random" else None
+    claims = {} if rounds else resource_claims(args)
 
     for pid in range(1, args.procs + 1):
         arrival = structure.randint(0, args.arrive_max)
@@ -97,8 +117,9 @@ def main():
         if pair:
             print(f"    acquire {pair[0]}")
         start = pages.randrange(args.pages - window + 1)
-        bursts = structure.randint(*args.bursts)
-        for burst in range(bursts):
+        bursts = args.rounds if rounds else structure.randint(*args.bursts)
+
+        def cpu_burst():
             length = structure.randint(*args.burst)
             refs = []
             for _ in range(length):
@@ -108,6 +129,17 @@ def main():
                     page = pages.randrange(args.pages)
                 refs.append(str(page))
             print(f"    cpu {length} refs={','.join(refs)}")
+
+        for burst in range(bursts):
+            cpu_burst()
+            if rounds:
+                first, second = rounds[pid][burst]
+                print(f"    acquire {first}")
+                cpu_burst()
+                print(f"    acquire {second}")
+                cpu_burst()
+                print(f"    release {second}")
+                print(f"    release {first}")
             if pair and burst == 0:
                 print(f"    acquire {pair[1]}")
             if pair and burst == bursts - 1:

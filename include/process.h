@@ -74,6 +74,7 @@ typedef struct pcb {
     int      page_faults;
     int      disk_requests;
     int      dispatches;
+    int      reruns;          /* times it was killed and started again */
 } pcb_t;
 
 extern pcb_t procs[MAX_PROCS];

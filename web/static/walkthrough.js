@@ -39,6 +39,13 @@ export function recoverySteps(run, model) {
         title: `P${pending.victim} aborted · ${pending.lost} CPU ticks lost`,
       })
       pending = null
+    } else if (/^P\d+ \(.*\) TERMINATED -> NEW$/.test(msg)) {
+      events.push({
+        t,
+        event: i,
+        limit: i + 1,
+        title: `${msg.split(' ')[0]} will start again at t=${t + 1}`,
+      })
     } else if (op) {
       const [, pid, kind, key, units, result] = op
       const verb =

@@ -193,3 +193,39 @@ test('mutex handoff and a direct semaphore wake preserve ownership and item coun
   assert.equal(sem.get('full').value, 0)
   assert.equal(m.seek(3).sem.get('mutex').owner, null)
 })
+
+test('two CPUs keep their own work, and a rerun starts from the first operation', () => {
+  const m = replay({
+    source: 'process One arrive=0\n cpu 2\nend\nprocess Two arrive=0\n cpu 1\n cpu 2\nend',
+    config: { frames: 1, cpus: 2, sched: 'rr', quantum: 4 },
+    summary: { ticks: 5 },
+    spans: [
+      [0, 2, 'P1', '', 0],
+      [2, 5, 'idle', '', 0],
+      [0, 1, 'P2', '', 1],
+      [1, 2, 'K', '', 1],
+      [2, 5, 'P2', '', 1],
+    ],
+    events: [
+      [0, 'P1 (One) READY -> RUNNING'],
+      [0, 'CPU 0 takes P1'],
+      [0, 'P2 (Two) READY -> RUNNING'],
+      [0, 'CPU 1 takes P2'],
+      [0, 'P2 finished cpu burst'],
+      [1, 'P1 finished cpu burst'],
+      [1, 'P1 (One) RUNNING -> TERMINATED'],
+      [1, 'P2 (Two) aborted'],
+      [1, 'P2 (Two) WAITING -> TERMINATED'],
+      [1, 'P2 (Two) TERMINATED -> NEW'],
+      [2, 'P2 (Two) NEW -> READY'],
+    ],
+  })
+  assert.deepEqual(m.cpusAt(0), [1, 2])
+  assert.deepEqual(m.cpusAt(1), [1, 'K'])
+  assert.deepEqual(m.cpusAt(3), ['idle', 2])
+  assert.deepEqual([m.seek(0).processes[1].cpu, m.seek(0).processes[2].cpu], [1, 1])
+  const two = m.seek(1).processes[2]
+  assert.deepEqual([two.state, two.cpu, two.burst, two.reruns, two.aborted], ['NEW', 0, 0, 1, false])
+  assert.equal(m.seek(5).processes[2].cpu, 3)
+  assert.equal(m.seek(0).processes[2].burst, 1)
+})

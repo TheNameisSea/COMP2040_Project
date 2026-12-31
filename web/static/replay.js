@@ -54,6 +54,12 @@ function transition(s, msg, t, cfg) {
   if ((m = msg.match(/^P(\d+) \(.*\) \w+ -> (\w+)$/))) {
     const p = proc(m[1])
     p.state = m[2]
+    // A killed victim that reruns goes back to its first operation.
+    if (p.state === 'NEW') {
+      if (cfg.sched === 'mlfq') s.levels.push({ t: t + 1, pid: p.pid, from: p.level, to: 0, rerun: true })
+      Object.assign(p, { aborted: false, level: 0, used: 0, burst: 0, pos: 0, cpu: 0 })
+      p.reruns = (p.reruns || 0) + 1
+    }
     if (p.state === 'READY') s.ready.push(p)
     else s.ready = s.ready.filter((q) => q !== p)
     if (p.state === 'RUNNING') p.used = 0
@@ -71,6 +77,8 @@ function transition(s, msg, t, cfg) {
       }
       s.dead = s.dead.filter((id) => id !== p.pid)
     }
+  } else if ((m = msg.match(/^CPU (\d+) takes P(\d+)$/))) {
+    proc(m[2]).on = +m[1]
   } else if ((m = msg.match(/^P(\d+) \(.*\) aborted/))) {
     proc(m[1]).aborted = true
   } else if ((m = msg.match(/^MLFQ P(\d+) .*level (\d+)/))) {
@@ -236,12 +244,14 @@ function snapshot(s) {
 }
 
 export function replay(run, scheduling = false, recovery = false) {
-  const owner = new Uint8Array(+run.summary.ticks)
-  for (const [a, b, id] of run.spans) if (id.startsWith('P')) owner.fill(+id.slice(1), a, b)
   const cfg = run.config
+  // For each CPU, the process that got work done in every tick (0 = none).
+  const owners = Array.from({ length: cfg.cpus ?? 1 }, () => new Uint8Array(+run.summary.ticks))
+  for (const [a, b, id, , cpu = 0] of run.spans)
+    if (id.startsWith('P')) owners[cpu].fill(+id.slice(1), a, b)
   const { visibleAt, intervals } = scheduling ? schedulingTrace(run) : {}
   let s = initial(run)
-  let pausedPid = null
+  let paused = null
   const steps = []
   let recording = recovery
   let decision
@@ -271,23 +281,32 @@ export function replay(run, scheduling = false, recovery = false) {
   // Stop before the next event when several operations share a tick.
   // Keep any outstanding CPU work so resuming never charges it twice.
   function complete(t, limit = Infinity) {
-    let pid = pausedPid ?? owner[t]
-    pausedPid = null
+    // CPUs run in number order. Before an event that one of them causes, the
+    // CPUs before it have already done their tick.
+    let work = paused ?? owners.map((owner) => owner[t])
+    paused = null
+    const runUntil = (count) => {
+      for (let c = 0; c < count; c++) if (work[c]) execute(s, work[c], t, cfg)
+      work = work.map((pid, c) => (c < count ? 0 : pid))
+    }
     while (run.events[s.event]?.[0] === t) {
       if (s.event >= limit) {
-        pausedPid = pid || 0
+        paused = work
         return
       }
       if (decision && run.events[s.event][1].startsWith('DEADLOCK')) finishDecision(true)
       const msg = run.events[s.event++][1]
-      if (pid && (/^(MLFQ P|DEADLOCK )/.test(msg) || msg === 'P' + pid + ' finished cpu burst')) {
-        execute(s, pid, t, cfg)
-        pid = 0
+      const actor = msg.match(/^(?:MLFQ )?P(\d+) (?:used its quantum|finished cpu burst|page \d+ FAULT)/)
+      if (msg.startsWith('DEADLOCK ')) runUntil(work.length)
+      else if (actor) {
+        const cpu = work.indexOf(+actor[1])
+        // A fault does no work itself, so its CPU is not in the list.
+        runUntil(cpu >= 0 ? cpu + 1 : msg.includes('FAULT') ? (s.processes[actor[1]].on ?? 0) : 0)
       }
       transition(s, msg, t, cfg)
       if (recording) record(msg)
     }
-    if (pid) execute(s, pid, t, cfg)
+    runUntil(work.length)
     finishDecision()
   }
   function seek(tick, step) {
@@ -296,9 +315,9 @@ export function replay(run, scheduling = false, recovery = false) {
     const limit = step?.limit ?? Infinity
     if (tick < s.tick || s.event > limit) {
       s = initial(run)
-      pausedPid = null
+      paused = null
     }
-    if (pausedPid !== null) complete(s.tick, limit)
+    if (paused !== null) complete(s.tick, limit)
     while (s.tick < tick) {
       if (scheduling && s.tick >= 0) complete(s.tick)
       const t = ++s.tick
@@ -322,8 +341,11 @@ export function replay(run, scheduling = false, recovery = false) {
     state.queue = [...state.ready].sort((a, b) => key(a) - key(b))
     return state
   }
-  if (scheduling) return { seek, owner, visibleAt, intervals }
+  // What every CPU did in tick t: a pid, 'K' or 'idle'.
+  const cpusAt = (t) =>
+    owners.map((owner, c) => owner[t] || run.spans.find((x) => (x[4] ?? 0) === c && x[0] <= t && x[1] > t)?.[2])
+  if (scheduling) return { seek, cpusAt, visibleAt, intervals }
   const { disk, pending, access, frameChanges } = seek(+run.summary.ticks)
   recording = false
-  return { seek, disk, pending, access, frameChanges, owner, steps }
+  return { seek, disk, pending, access, frameChanges, cpusAt, steps }
 }

@@ -78,8 +78,9 @@ Critical path: theme code → experiment runner → experiments 2 and 3.
 | 3.4 | Experiment 1 (core): waiting and response time of the six schedulers vs amount of I/O | A | B | 900 runs checked locally, `tools/exp1.sh`, `docs/checks/exp1.md`, B review pending |
 | 3.5 | Experiment 2 (core): thrashing as frames go down for FIFO, LRU, Clock; Belady for FIFO but not LRU | B | A |`tools/exp2.sh`, docs/checks/exp2.md, plots in docs/figures; discussion for the report pending |
 | 3.6 | Experiment 3 (theme): detection interval vs unnoticed time and lost work; A adds resource ops to the generator | B (+A) | A | `tools/exp3.sh`, docs/checks/exp3.md; generator from A (D-19), A review pending |
-| 3.7 | Report, 8–10 pages: design, checks against hand-computed cases, the 3 experiments | A+B | | A's draft sections in `docs/minh.tex`, joint report pending |
-| 3.8 | 10-minute presentation with a demo (theme included), questions to each member | A+B | | |
+| 3.6b | Experiment 3 extended after the presentation: `--cpus`, `--rerun`, `--check-cost`, repeated deadlocks (D-21 to D-24) | B | A | `tools/exp3_cpus.sh`, docs/checks/multicpu.md, A review pending |
+| 3.7 | Report, 8–10 pages: design, checks against hand-computed cases, the 3 experiments | A+B | | Draft sections in `docs/minh.tex` (A) and `docs/hai.tex` (B), joint report pending |
+| 3.8 | 10-minute presentation with a demo (theme included), questions to each member | A+B | | Outline in `docs/presentation.md`, slides kept outside git |
 | 3.9 | Confidential peer assessment (each) | A, B | | |
 
 Each experiment needs: a question, a method, a plot or table, a discussion.

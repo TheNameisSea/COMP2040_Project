@@ -57,6 +57,7 @@ void res_release(pcb_t *p, resource_t *r, int n);
 void deadlock_check(void);
 
 /* Theme 8 statistics, printed only with --recover. */
+extern int  dl_kills;        /* victims killed, counting every rerun */
 extern int  dl_found;        /* checks that found a deadlock */
 extern long dl_lost_work;    /* cpu ticks done by the killed processes */
 extern long dl_delay_total;  /* sum of (detection tick - tick the deadlock formed) */
