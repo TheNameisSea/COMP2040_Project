@@ -1,3 +1,5 @@
+# Operating System Concepts companion slides (9th ed.). FCFS example. See PDF page 21 for RR.
+# https://www.os-book.com/OS9/slide-dir/PDF-dir/ch6.pdf#page=10
 # Textbook example (Silberschatz Sec. 5.3.1): three CPU-only processes
 # arriving at t=0 with bursts 24, 3, 3.
 #   FCFS      : waiting 0, 24, 27  -> average 17.00

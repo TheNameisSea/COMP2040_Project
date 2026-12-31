@@ -1,3 +1,5 @@
+# Operating System Concepts companion slides (9th ed.). Dining philosophers example adapted for this workload.
+# https://www.os-book.com/OS9/slide-dir/PDF-dir/ch5.pdf#page=39
 # Five dining philosophers (Sec. 7.1.3), for Experiment 3. Philosopher i
 # takes fork Fi, thinks for 2 ticks, then wants the next fork. With
 #   ./ossim workloads/philosophers.txt --sched rr --quantum 1 --no-paging --deadlock-every 5

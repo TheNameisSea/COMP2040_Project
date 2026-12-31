@@ -37,8 +37,7 @@ function matrix(run, model, s, first, last, base) {
   const frames = []
   let change = 0
   const rows = s.frames.slice(base, base + 64).map(() => [])
-  const headings = [],
-    results = []
+  const headings = []
   refs.forEach((ref, j) => {
     const i = first + j
     const active = i === n - 1 ? 'current' : ''
@@ -54,18 +53,15 @@ function matrix(run, model, s, first, last, base) {
       const f = k + base
       const page = frames[f]
       const mark = done && f === ref.frame ? (ref.fault ? 'miss' : 'hit') : ''
+      const outcome = mark ? (ref.fault ? ' · Fault' : ' · Hit') : ''
       const value = !done ? '' : page ? label(page, multi) : '–'
       row.push(
-        `<td class="${active} ${mark}" data-tick="${ref.t}" title="Frame ${f}, reference ${i + 1}">${value}</td>`,
+        `<td class="${active} ${mark}" data-tick="${ref.t}" title="Frame ${f}, reference ${i + 1}${outcome}">${value}</td>`,
       )
     })
-    results.push(
-      `<td class="${active}" data-tick="${ref.t}">${done ? (ref.fault ? 'Fault' : 'Hit') : ''}</td>`,
-    )
   })
   return `<table class="pages"><thead><tr><th scope="col">Page</th>${headings.join('')}</tr></thead>
-    <tbody>${rows.map((row, k) => `<tr><th scope="row">Frame ${base + k}</th>${row.join('')}</tr>`).join('')}</tbody>
-    <tfoot><tr><th scope="row">Result</th>${results.join('')}</tr></tfoot></table>`
+    <tbody>${rows.map((row, k) => `<tr><th scope="row">Frame ${base + k}</th>${row.join('')}</tr>`).join('')}</tbody></table>`
 }
 
 function liveFrames(run, s, base) {

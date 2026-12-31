@@ -1,0 +1,20 @@
+# Practice exercise PDF: https://os-book.com/OS10/practice-exercises/PDF-practice-solu-dir/5.pdf
+# Operating System Concepts (10th ed.), exercise 5.3(c)
+# Initial I/O keeps the CPU idle until tick 10 while preserving arrival times.
+# It counts as blocked time, so use turnaround for this comparison.
+# Ten ticks per textbook time unit gives a mean turnaround of 206/30 = 6.8667.
+#   ./ossim workloads/cpu_5_3c.txt --sched sjf --no-paging --gantt
+
+process P1 arrive=0
+    io 10
+    cpu 80
+end
+
+process P2 arrive=4
+    io 6
+    cpu 40
+end
+
+process P3 arrive=10
+    cpu 10
+end
